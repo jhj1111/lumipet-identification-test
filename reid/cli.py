@@ -1,10 +1,11 @@
-import sys
 import os
-from tqdm import tqdm
+import sys
+from pathlib import Path
 
-from reid.core.config import get_config
 from reid.container import build_detector, build_extractor, build_matcher
+from reid.core.config import get_config
 from reid.models import ReIdModel
+
 
 def main() -> None:
     # 1. Load config and handle CLI overrides (key=value)
@@ -99,7 +100,13 @@ def main() -> None:
         pipeline.predict(source=cfg.source)
         
     elif cfg.mode == "register":
-        extractor.register(source=str(cfg.source), label=cfg.label)
+        source = ""
+        if os.path.isdir(cfg.source):
+            source = cfg.source
+        elif os.path.isdir(cfg.dataset_path):
+            source = cfg.dataset_path
+        
+        extractor.register(source=source, label=cfg.label)
 
     elif cfg.mode == "train":
         extractor.train()
