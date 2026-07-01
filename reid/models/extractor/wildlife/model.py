@@ -47,7 +47,7 @@ class WildlifeExtractorModel(ExtractorModel):
         if weights and os.path.exists(weights):
             print(f"Loading weights from {weights}")
             try:
-                state_dict = torch.load(weights, map_location=self.cfg.device)
+                state_dict = torch.load(weights, weights_only=True, map_location=self.cfg.device)
                 self.model.load_state_dict(state_dict)
             except Exception as e:
                 print(f"Error loading weights: {e}")
