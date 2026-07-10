@@ -101,7 +101,7 @@ def main() -> None:
         
     elif cfg.mode == "register":
         source = ""
-        if os.path.isdir(cfg.source):
+        if isinstance(cfg.source, (str, Path)) and os.path.exists(cfg.source):
             source = cfg.source
         elif os.path.isdir(cfg.dataset_path):
             source = cfg.dataset_path
