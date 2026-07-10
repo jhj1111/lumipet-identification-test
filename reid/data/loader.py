@@ -50,7 +50,7 @@ class CatDataLoader:
         self.label_to_idx = {label: i for i, label in enumerate(unique_labels)}
 
     def _load_image_list(self) -> Tuple[List[str], List[str]]:
-        min_data_size = 10
+        min_data_size = 2
         image_paths = []
         labels = []
         

@@ -38,7 +38,7 @@ class ReIdPredictor(BasePredictor):
         self.extractor_dim = dummy_emb.shape[0]
         
         # Load DB into matcher
-        embeddings, labels = extractor.store.get_all()
+        embeddings, labels = extractor.store.get_all(model_name=extractor.cfg.model_name)
         if len(labels) > 0:
             # Check for dimension mismatch
             db_dim = embeddings.shape[1]
