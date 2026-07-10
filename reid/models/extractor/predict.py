@@ -24,6 +24,8 @@ class ExtractorPredictor(BasePredictor):
                 im = img.convert('RGB')
                 im.load()
         elif isinstance(im, np.ndarray):
+            if im.ndim == 3 and im.shape[2] == 3:
+                im = im[:, :, ::-1]  # BGR to RGB
             im = Image.fromarray(im)
             
         if isinstance(im, Image.Image):
@@ -54,6 +56,8 @@ class ExtractorPredictor(BasePredictor):
                     im = img.convert('RGB')
                     im.load()
             elif isinstance(im, np.ndarray):
+                if im.ndim == 3 and im.shape[2] == 3:
+                    im = im[:, :, ::-1]  # BGR to RGB
                 im = Image.fromarray(im)
             
             if isinstance(im, Image.Image):
