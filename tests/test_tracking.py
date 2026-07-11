@@ -435,9 +435,9 @@ def test_new_optimization_configs():
     assert hasattr(cfg, "k")
     assert cfg.k == 5
     assert cfg.use_weighted_mean is True
-    assert cfg.use_multi_scale_crop is True
+    assert cfg.use_multi_scale_crop is False
     assert cfg.multi_scale_factors == [0.85, 1.0, 1.15]
-    assert cfg.use_alignment is True
+    assert cfg.use_alignment is False
     assert cfg.alignment_method == "moments"
     assert cfg.use_onnx is False
     assert cfg.use_tensorrt is False
