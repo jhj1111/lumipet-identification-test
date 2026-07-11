@@ -30,6 +30,20 @@ def get_cfg_path(path: Union[str, Path, None] = None) -> Optional[Path]:
     if path.name == "config.yaml": return DEFAULT_CFG_PATH
     return None
 
+def get_accelerated_model_path(
+    base_path: Union[str, Path],
+    format_type: str,
+    custom_override_path: Optional[str] = None
+) -> str:
+    """
+    Derives the accelerated model path (ONNX or TensorRT) from the baseline weights path,
+    or returns the custom override path if specified.
+    """
+    if custom_override_path:
+        return str(custom_override_path)
+    p = Path(base_path)
+    return str(p.with_suffix(format_type))
+
 if __name__ == "__main__":
     import os
     os.chdir("/home/jhj/project_ws/lumipet_ws/re-id_test/reid/cfg/")

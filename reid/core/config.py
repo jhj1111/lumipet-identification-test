@@ -139,6 +139,43 @@ class Config:
         with open(path, "w") as f:
             yaml.dump(asdict(self), f)
 
+    @property
+    def onnx_detector(self) -> str:
+        from reid.utils import get_accelerated_model_path
+        return get_accelerated_model_path(
+            self.detector_weights,
+            ".onnx",
+            getattr(self, "onnx_detector_path", None)
+        )
+
+    @property
+    def engine_detector(self) -> str:
+        from reid.utils import get_accelerated_model_path
+        return get_accelerated_model_path(
+            self.detector_weights,
+            ".engine",
+            getattr(self, "engine_detector_path", None)
+        )
+
+    @property
+    def onnx_extractor(self) -> str:
+        from reid.utils import get_accelerated_model_path
+        return get_accelerated_model_path(
+            self.extractor_weights,
+            ".onnx",
+            getattr(self, "onnx_extractor_path", None)
+        )
+
+    @property
+    def engine_extractor(self) -> str:
+        from reid.utils import get_accelerated_model_path
+        return get_accelerated_model_path(
+            self.extractor_weights,
+            ".engine",
+            getattr(self, "engine_extractor_path", None)
+        )
+
+
 _config = None
 
 def get_config(yaml_path: Union[str, Path, None] = None) -> Config:
