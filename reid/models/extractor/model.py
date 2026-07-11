@@ -44,6 +44,13 @@ class ExtractorModel(BaseModel):
         predictor.setup_model(self.model)
         return predictor
 
+    def export(self, output_path: Optional[str] = None) -> str:
+        """Export the extractor model to ONNX format."""
+        if self.predictor is None:
+            self.predictor = self._get_predictor()
+        return self.predictor.export(output_path)
+
+
     @abstractmethod
     def _get_trainer(self) -> BaseTrainer:
         """Return the training wrapper."""

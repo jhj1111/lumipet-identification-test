@@ -21,8 +21,8 @@ class ExtractorPredictor(BasePredictor):
         super().setup_model(model)
         self.onnx_session = None
         if getattr(self.cfg, "use_onnx", False):
-            onnx_path = getattr(self.cfg, "onnx_extractor_path", "weights/wildlife.onnx")
-            if onnx_path and Path(onnx_path).exists():
+            onnx_path = self.cfg.onnx_extractor
+            if onnx_path and Path(onnx_path).exists() and Path(onnx_path).stat().st_size > 0:
                 import onnxruntime as ort
                 providers = ['CUDAExecutionProvider', 'CPUExecutionProvider'] if "cuda" in str(self.device) else ['CPUExecutionProvider']
                 self.onnx_session = ort.InferenceSession(str(onnx_path), providers=providers)
@@ -51,8 +51,12 @@ class ExtractorPredictor(BasePredictor):
     def inference(self, im: torch.Tensor) -> torch.Tensor:
         # Check if ONNX is enabled and runtime session exists
         if getattr(self.cfg, "use_onnx", False) and hasattr(self, "onnx_session") and self.onnx_session is not None:
-            # Convert tensor to float32 numpy to match ONNX expected input type
-            im_np = im.to(torch.float32).cpu().numpy()
+            # Dynamically match input data type from ONNX model to prevent type mismatch crashes
+            input_type = self.onnx_session.get_inputs()[0].type
+            if input_type == 'tensor(float16)':
+                im_np = im.to(torch.float16).cpu().numpy()
+            else:
+                im_np = im.to(torch.float32).cpu().numpy()
             input_name = self.onnx_session.get_inputs()[0].name
             output_name = self.onnx_session.get_outputs()[0].name
             outputs = self.onnx_session.run([output_name], {input_name: im_np})
@@ -129,3 +133,96 @@ class ExtractorPredictor(BasePredictor):
         preds = self.inference(im_prepped)
         self._embedding_dim = preds.shape[1]
         return self.postprocess_batch(preds)
+
+    def export(self, output_path: Optional[str] = None) -> str:
+        """
+        Exports the active PyTorch Extractor model to ONNX format with dynamic batch axes
+        and embedded configuration metadata.
+        """
+        if self.model is None:
+            raise ValueError("Model is not initialized. Please call setup_model() first.")
+            
+        # Lazy loading of ONNX libraries
+        try:
+            import onnx
+        except ImportError:
+            raise ImportError("The 'onnx' package is required for exporting models. Please install it using your package manager.")
+            
+        output_path = output_path or self.cfg.onnx_extractor
+        out_path_obj = Path(output_path)
+        out_path_obj.parent.mkdir(parents=True, exist_ok=True)
+        
+        self.model.eval()
+        
+        # Force model to float32 for ONNX export to ensure universal compatibility (CPU/GPU)
+        was_half = False
+        try:
+            param = next(self.model.parameters())
+            if param.dtype == torch.float16:
+                was_half = True
+                self.model.float()
+        except StopIteration:
+            pass
+            
+        try:
+            # Prepare dummy input as float32 [batch_size=1, channels=3, height=imgsz, width=imgsz]
+            imgsz = getattr(self.cfg, "imgsz", 384)
+            dummy_input = torch.randn(1, 3, imgsz, imgsz, device=self.device).float()
+            
+            print(f"Exporting Extractor model to ONNX format: {output_path}...")
+            torch.onnx.export(
+                self.model,
+                dummy_input,
+                str(output_path),
+                export_params=True,
+                opset_version=14,
+                do_constant_folding=True,
+                input_names=['input'],
+                output_names=['output'],
+                dynamic_axes={
+                    'input': {0: 'batch_size'},
+                    'output': {0: 'batch_size'}
+                }
+            )
+        finally:
+            if was_half:
+                self.model.half()
+        
+        # Simplify using onnx-simplifier if available
+        try:
+            import onnxsim
+            print("Simplifying ONNX graph using onnxsim...")
+            model_simplified, check = onnxsim.simplify(str(output_path))
+            if check:
+                onnx.save(model_simplified, str(output_path))
+                print("ONNX graph simplified successfully.")
+            else:
+                print("Warning: ONNX simplification check failed. Using fallback model.")
+        except ImportError:
+            print("Info: onnx-simplifier not installed. Skipping simplification step.")
+            
+        # Add metadata props
+        print("Embedding config metadata properties...")
+        onnx_model = onnx.load(str(output_path))
+        
+        metadata = {
+            "imgsz": str(imgsz),
+            "model_name": str(self.cfg.model_name),
+            "extractor_type": str(getattr(self.cfg, "extractor_type", "wildlife")),
+            "threshold": str(self.cfg.threshold)
+        }
+        
+        # Clear existing metadata props to avoid duplicates if re-exported
+        # (PyTorch might write empty props or default ones)
+        while len(onnx_model.metadata_props) > 0:
+            onnx_model.metadata_props.pop()
+            
+        for k, v in metadata.items():
+            meta = onnx_model.metadata_props.add()
+            meta.key = k
+            meta.value = v
+            
+        onnx.save(onnx_model, str(output_path))
+        print(f"Export completed successfully. File saved at: {output_path}")
+        return str(output_path)
+
