@@ -107,6 +107,7 @@ def test_yolo_predictor_tracking():
         iou=0.7,
         persist=True,
         tracker=expected_tracker,
+        device=predictor.device,
         verbose=False
     )
     assert len(results.boxes) == 1
@@ -137,6 +138,7 @@ def test_yolo_predictor_tracking():
         dummy_img_frame,
         conf=0.25,
         iou=0.7,
+        device=predictor_no_track.device,
         verbose=False
     )
     assert len(results_no_track.boxes) == 1
@@ -515,6 +517,43 @@ def test_faiss_knn_voting():
     # Under Top-1, this would be Mimi. Under K=3 Voting, this should be Nabi.
     assert res.cat_id == "Nabi"
     assert np.allclose(res.similarity, (0.98 + 0.97)/2.0)
+
+def test_extractor_onnx_export():
+    import os
+    import tempfile
+    import onnx
+    from reid.core.config import get_config
+    from reid.models.extractor.predict import ExtractorPredictor
+    
+    cfg = get_config()
+    # Use a temporary file for export destination
+    with tempfile.NamedTemporaryFile(suffix=".onnx", delete=False) as f:
+        temp_onnx_path = f.name
+    
+    try:
+        cfg.onnx_extractor_path = temp_onnx_path
+        
+        # Initialize extractor using factory function
+        from reid.container import build_extractor
+        extractor = build_extractor(cfg)
+        
+        # Run export
+        exported_file = extractor.export()
+        assert os.path.exists(exported_file)
+        
+        # Load model and verify dynamic axes & metadata
+        onnx_model = onnx.load(exported_file)
+        
+        # Assert inputs
+        assert len(onnx_model.graph.input) == 1
+        # Check metadata
+        metadata_keys = [prop.key for prop in onnx_model.metadata_props]
+        assert "imgsz" in metadata_keys
+        assert "extractor_type" in metadata_keys
+    finally:
+        if os.path.exists(temp_onnx_path):
+            os.unlink(temp_onnx_path)
+
 
 
 
