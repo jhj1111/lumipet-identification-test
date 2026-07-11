@@ -54,13 +54,40 @@ class FaissMatcher(BaseMatcher):
             
         query_f32 = query_embedding.astype('float32')
         
-        # Search for top-1
-        similarities, indices = self.index.search(query_f32, 1)
+        # Fetch dynamic K from config
+        K = int(getattr(self.cfg, "k", 5))
+        K = min(K, len(self.labels))
+        if K <= 0:
+            K = 1
         
-        best_idx = indices[0][0]
-        similarity = similarities[0][0]
+        similarities, indices = self.index.search(query_f32, K)
         
-        is_known = similarity >= self.threshold
-        cat_id = self.labels[best_idx] if is_known else "Unknown"
+        # KNN Voting logic
+        votes = {}
+        for i in range(K):
+            idx = indices[0][i]
+            sim = float(similarities[0][i])
+            label = self.labels[idx]
+            
+            if label not in votes:
+                votes[label] = {"count": 0, "sum_sim": 0.0}
+            votes[label]["count"] += 1
+            votes[label]["sum_sim"] += sim
+            
+        # Find label with highest accumulated similarity score
+        best_label = "Unknown"
+        best_score = -1.0
+        best_avg_sim = 0.0
         
-        return MatchResult(cat_id=cat_id, similarity=float(similarity), is_known=is_known)
+        for label, info in votes.items():
+            avg_sim = info["sum_sim"] / info["count"]
+            score = info["sum_sim"]
+            if score > best_score:
+                best_score = score
+                best_label = label
+                best_avg_sim = avg_sim
+                
+        is_known = best_avg_sim >= self.threshold
+        cat_id = best_label if is_known else "Unknown"
+        
+        return MatchResult(cat_id=cat_id, similarity=float(best_avg_sim), is_known=is_known)
