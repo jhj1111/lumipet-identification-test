@@ -428,5 +428,98 @@ def test_smart_eviction():
     assert similarities.count(0.5) == 6
     assert similarities.count(0.8) == 3
 
+def test_new_optimization_configs():
+    from reid.core.config import Config
+    cfg = Config()
+    # Assert defaults
+    assert hasattr(cfg, "k")
+    assert cfg.k == 5
+    assert cfg.use_weighted_mean is True
+    assert cfg.use_multi_scale_crop is True
+    assert cfg.multi_scale_factors == [0.85, 1.0, 1.15]
+    assert cfg.use_alignment is True
+    assert cfg.alignment_method == "moments"
+    assert cfg.use_onnx is False
+    assert cfg.use_tensorrt is False
+
+def test_preprocessing_functions():
+    import numpy as np
+    import cv2
+    from reid.core.preprocess import align_crop, get_multi_scale_crops
+    from reid.core.types import BBox
+    
+    # 1. Moments Alignment Test (Ensure no crash and output shape validity)
+    dummy_img = np.zeros((100, 100, 3), dtype=np.uint8)
+    cv2.rectangle(dummy_img, (30, 20), (70, 80), (255, 255, 255), -1) # Draw white box
+    aligned = align_crop(dummy_img, method="moments")
+    assert aligned.ndim == 3
+    assert aligned.size > 0
+    
+    # 2. Multi-Scale Cropping Test
+    bbox = BBox(x1=20, y1=20, x2=80, y2=80)
+    crops = get_multi_scale_crops(dummy_img, bbox, [0.8, 1.0, 1.2])
+    assert len(crops) == 3
+    for crop in crops:
+        assert crop.size > 0
+
+def test_tracker_weighted_mean_embedding():
+    from reid.core.tracker import TrackState
+    from reid.core.types import MatchResult
+    import numpy as np
+    
+    state = TrackState(track_id=1)
+    match_res = MatchResult(cat_id="Nabi", similarity=0.85)
+    
+    # Vector 1 (Weight = 10.0), Vector 2 (Weight = 1.0)
+    vec1 = np.array([1.0, 0.0])
+    vec2 = np.array([0.0, 1.0])
+    
+    state.add_observation(vec1, match_res, is_match_run=True, weight=10.0)
+    state.add_observation(vec2, match_res, is_match_run=True, weight=1.0)
+    
+    mean_emb = state.get_mean_embedding(use_weighted=True)
+    # Weighted mean should be closer to vec1
+    expected_weighted = (vec1 * 10.0 + vec2 * 1.0) / 11.0
+    expected_weighted /= np.linalg.norm(expected_weighted)
+    
+    assert np.allclose(mean_emb, expected_weighted)
+
+def test_faiss_knn_voting():
+    from reid.models.matcher.faiss import FaissMatcher
+    import numpy as np
+    
+    # Instantiate config with k=3
+    from reid.core.config import get_config
+    cfg = get_config()
+    cfg.k = 3
+    
+    matcher = FaissMatcher(threshold=0.6)
+    matcher.cfg = cfg
+    
+    # Database: Top-1 is Mimi, but Top-2 and Top-3 are Nabi
+    embeddings = np.array([
+        [0.99, 0.0],  # Mimi (Top-1 similarity = 0.99)
+        [0.98, 0.0],  # Nabi (Top-2 similarity = 0.98)
+        [0.97, 0.0],  # Nabi (Top-3 similarity = 0.97)
+        [0.0, 1.0],   # Other
+        [0.0, 0.9]    # Other
+    ], dtype=np.float32)
+    
+    labels = ["Mimi", "Nabi", "Nabi", "Other", "Other"]
+    matcher.fit(embeddings, labels)
+    
+    # Query: [1.0, 0.0]
+    query = np.array([1.0, 0.0], dtype=np.float32)
+    res = matcher.match(query)
+    
+    # Under Top-1, this would be Mimi. Under K=3 Voting, this should be Nabi.
+    assert res.cat_id == "Nabi"
+    assert np.allclose(res.similarity, (0.98 + 0.97)/2.0)
+
+
+
+
+
+
 
 
