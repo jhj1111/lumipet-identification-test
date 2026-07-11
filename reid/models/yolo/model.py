@@ -19,9 +19,9 @@ class YoloModel(BaseModel):
         # Determine path based on config acceleration settings
         model_path = self.model_path
         if getattr(self.cfg, "use_tensorrt", False):
-            model_path = getattr(self.cfg, "engine_detector_path", "weights/yolo26n.engine")
+            model_path = self.cfg.engine_detector
         elif getattr(self.cfg, "use_onnx", False):
-            model_path = getattr(self.cfg, "onnx_detector_path", "weights/yolo26n.onnx")
+            model_path = self.cfg.onnx_detector
             
         if model_path != self.model_path:
             # Re-load YOLO model with ONNX/TensorRT path

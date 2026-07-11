@@ -99,6 +99,9 @@ def main() -> None:
     if cfg.mode == "predict":
         pipeline.predict(source=cfg.source)
         
+    elif cfg.mode == "export":
+        extractor.export()
+        
     elif cfg.mode == "register":
         source = ""
         if isinstance(cfg.source, (str, Path)) and os.path.exists(cfg.source):
@@ -116,7 +119,7 @@ def main() -> None:
     
     else:
         print(f"Unknown mode: {cfg.mode}")
-        print("Available modes: predict, register, list, delete, migrate, train, val")
+        print("Available modes: predict, register, list, delete, migrate, train, val, export")
 
 if __name__ == "__main__":
     main()
