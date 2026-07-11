@@ -1,6 +1,6 @@
 import yaml
 import sys
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, field
 from typing import Any, Dict, Optional, List, Union
 from pathlib import Path
 
@@ -23,7 +23,22 @@ class Config:
     # Re-ID Settings
     matcher_type: str = "faiss"  # "faiss" or "knn"
     threshold: float = 0.7
-    k: int = 2
+    k: int = 5
+    use_weighted_mean: bool = True
+    
+    # Preprocessing Settings
+    use_multi_scale_crop: bool = False
+    multi_scale_factors: List[float] = field(default_factory=lambda: [0.85, 1.0, 1.15])
+    use_alignment: bool = False
+    alignment_method: str = "moments"
+    
+    # Model Acceleration Settings
+    use_onnx: bool = False
+    use_tensorrt: bool = False
+    onnx_detector_path: str = "weights/yolo26n.onnx"
+    onnx_extractor_path: str = "weights/wildlife.onnx"
+    engine_detector_path: str = "weights/yolo26n.engine"
+    engine_extractor_path: str = "weights/wildlife.engine"
     
     # Tracking & Hysteresis Settings
     threshold_candidate: float = 0.70

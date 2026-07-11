@@ -13,7 +13,23 @@ conf: 0.25
 # Re-ID Settings
 matcher_type: "faiss"  # "faiss" or "knn"
 threshold: 0.7
-k: 1
+k: 5
+use_weighted_mean: True
+
+# Preprocessing & Augmentations
+use_multi_scale_crop: False
+multi_scale_factors: [0.85, 1.0, 1.15]
+use_alignment: False
+alignment_method: "moments"
+
+# Model Acceleration
+use_onnx: False
+use_tensorrt: False
+onnx_detector_path: "weights/yolo26n.onnx"
+onnx_extractor_path: "weights/wildlife.onnx"
+engine_detector_path: "weights/yolo26n.engine"
+engine_extractor_path: "weights/wildlife.engine"
+
 threshold_candidate: 0.70
 threshold_lock: 0.85
 threshold_hysteresis: 0.55
