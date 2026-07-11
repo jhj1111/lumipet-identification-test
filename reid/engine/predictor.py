@@ -28,9 +28,17 @@ class BasePredictor(ABC):
         """Bind model to device and configure eval mode."""
         self.model = model
         if hasattr(self.model, 'to'):
-            self.model.to(self.device)
+            try:
+                self.model.to(self.device)
+            except (TypeError, AttributeError):
+                # Exported models (ONNX/TensorRT) do not support .to()
+                pass
         if hasattr(self.model, 'eval'):
-            self.model.eval()
+            try:
+                self.model.eval()
+            except (TypeError, AttributeError):
+                # Exported models do not support .eval()
+                pass
 
     def __call__(self, source: Any) -> Any:
         # self.loader = StreamLoader(source)

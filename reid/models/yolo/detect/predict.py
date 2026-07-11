@@ -11,6 +11,7 @@ class YoloPredictor(BasePredictor):
         return im
 
     def inference(self, im: Any) -> Any:
+        device = getattr(self, "device", "cpu")
         if self.cfg.track:
             tracker = get_cfg_path(self.cfg.tracker)
             self.cfg.tracker = str(tracker) if tracker else "bytetrack.yaml"
@@ -20,10 +21,11 @@ class YoloPredictor(BasePredictor):
                 iou=self.cfg.iou,
                 persist=True,
                 tracker=self.cfg.tracker,
+                device=device,
                 verbose=False
             )
         else:
-            return self.model(im, conf=self.cfg.conf, iou=self.cfg.iou, verbose=False)
+            return self.model(im, conf=self.cfg.conf, iou=self.cfg.iou, device=device, verbose=False)
 
     def postprocess(self, preds: Any, img: Any, orig_img: Any, target_id: Optional[List[int]] = [15]) -> Optional[Results]:
         """Convert ultralytics Results object to custom Results representation."""
