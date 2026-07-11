@@ -16,6 +16,17 @@ class YoloModel(BaseModel):
         self.model = YOLO(weights)
 
     def _get_predictor(self, **kwargs):
-        predictor = YoloPredictor()
+        # Determine path based on config acceleration settings
+        model_path = self.model_path
+        if getattr(self.cfg, "use_tensorrt", False):
+            model_path = getattr(self.cfg, "engine_detector_path", "weights/yolo26n.engine")
+        elif getattr(self.cfg, "use_onnx", False):
+            model_path = getattr(self.cfg, "onnx_detector_path", "weights/yolo26n.onnx")
+            
+        if model_path != self.model_path:
+            # Re-load YOLO model with ONNX/TensorRT path
+            self.model = YOLO(model_path)
+            
+        predictor = YoloPredictor(self.cfg)
         predictor.setup_model(self.model)
         return predictor

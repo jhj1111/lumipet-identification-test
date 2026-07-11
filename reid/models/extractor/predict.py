@@ -17,6 +17,17 @@ class ExtractorPredictor(BasePredictor):
         self.transform = get_transform(self.cfg.imgsz)
         self._embedding_dim = None
 
+    def setup_model(self, model: Any) -> None:
+        super().setup_model(model)
+        self.onnx_session = None
+        if getattr(self.cfg, "use_onnx", False):
+            onnx_path = getattr(self.cfg, "onnx_extractor_path", "weights/wildlife.onnx")
+            if onnx_path and Path(onnx_path).exists():
+                import onnxruntime as ort
+                providers = ['CUDAExecutionProvider', 'CPUExecutionProvider'] if "cuda" in str(self.device) else ['CPUExecutionProvider']
+                self.onnx_session = ort.InferenceSession(str(onnx_path), providers=providers)
+                print(f"ONNX Runtime acceleration loaded successfully from {onnx_path}")
+
     def preprocess(self, im: Any) -> torch.Tensor:
         """Convert image to tensor and apply transforms."""
         if isinstance(im, (str, Path)):
@@ -32,12 +43,24 @@ class ExtractorPredictor(BasePredictor):
             im = self.transform(im)
         
         im_tensor = im.unsqueeze(0).to(self.device)
-        if getattr(self.cfg, "fp16", False) and "cuda" in str(self.device):
+        # Skip fp16 on tensor if ONNX is active, to prevent type mismatch
+        if getattr(self.cfg, "fp16", False) and "cuda" in str(self.device) and not getattr(self.cfg, "use_onnx", False):
             im_tensor = im_tensor.half()
         return im_tensor
 
     def inference(self, im: torch.Tensor) -> torch.Tensor:
-        """Extract L2 normalized projection embedding."""
+        # Check if ONNX is enabled and runtime session exists
+        if getattr(self.cfg, "use_onnx", False) and hasattr(self, "onnx_session") and self.onnx_session is not None:
+            # Convert tensor to float32 numpy to match ONNX expected input type
+            im_np = im.to(torch.float32).cpu().numpy()
+            input_name = self.onnx_session.get_inputs()[0].name
+            output_name = self.onnx_session.get_outputs()[0].name
+            outputs = self.onnx_session.run([output_name], {input_name: im_np})
+            features = torch.tensor(outputs[0], device=self.device)
+            embedding = F.normalize(features, p=2, dim=1)
+            return embedding
+            
+        # PyTorch Fallback
         with torch.no_grad():
             features = self.model(im)
             embedding = F.normalize(features, p=2, dim=1)
