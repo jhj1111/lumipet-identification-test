@@ -9,9 +9,10 @@ description = "Lumipet Cat Re-ID System"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
-    "torch",
-    "torchvision",
-    "ultralytics",
+    "torch>=2.5",
+    "torchvision>=0.20",
+
+    "ultralytics>=8.4",
     "timm",
     "faiss-cpu",
     "pyyaml",
@@ -20,8 +21,17 @@ dependencies = [
     "pillow",
     "scikit-learn",
     "pytorch-metric-learning",
-    "onnxruntime",
+    "onnx",
     "wildlife-tools @ git+https://github.com/WildlifeDatasets/wildlife-tools.git"
+]
+
+[project.optional-dependencies]
+cpu = [
+    "onnxruntime",
+]
+
+gpu = [
+    "onnxruntime-gpu",
 ]
 
 [project.scripts]
