@@ -67,7 +67,7 @@ class FaissMatcher(BaseMatcher):
         for i in range(K):
             idx = indices[0][i]
             sim = float(similarities[0][i])
-            label = self.labels[idx]
+            label: str = self.labels[idx]
             
             if label not in votes:
                 votes[label] = {"count": 0, "sum_sim": 0.0}
