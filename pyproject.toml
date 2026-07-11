@@ -20,6 +20,7 @@ dependencies = [
     "pillow",
     "scikit-learn",
     "pytorch-metric-learning",
+    "onnxruntime",
     "wildlife-tools @ git+https://github.com/WildlifeDatasets/wildlife-tools.git"
 ]
 
