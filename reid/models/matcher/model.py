@@ -12,7 +12,7 @@ class BaseMatcher(ABC):
     def __init__(self, threshold: float = 0.7, cfg = None):
         self.cfg = cfg or get_config()
         self.threshold = threshold
-        self.labels = []
+        self.labels: List[str] = []
         self.embeddings = None
 
     @abstractmethod
