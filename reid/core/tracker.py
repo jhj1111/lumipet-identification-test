@@ -36,12 +36,13 @@ class TrackState:
         if old_state == "Locked" and similarity < th_hysteresis:
             self.state = "Unknown"
 
-    def add_observation(self, embedding: np.ndarray, match_res: MatchResult, is_match_run: bool = True):
+    def add_observation(self, embedding: np.ndarray, match_res: MatchResult, is_match_run: bool = True, weight: float = 1.0):
         sim = match_res.similarity if match_res is not None else 0.0
         new_obs = {
             "embedding": embedding,
             "similarity": sim,
-            "frame_idx": self.frame_count
+            "frame_idx": self.frame_count,
+            "weight": weight
         }
         
         if len(self.observations) < 10:
@@ -60,11 +61,18 @@ class TrackState:
             self.last_match_frame = self.frame_count
         self.frame_count += 1
 
-    def get_mean_embedding(self) -> np.ndarray:
+    def get_mean_embedding(self, use_weighted: bool = False) -> np.ndarray:
         if not self.observations:
             return np.zeros(1, dtype=np.float32)
         embeddings = [obs["embedding"] for obs in self.observations]
-        mean_emb = np.mean(embeddings, axis=0)
+        
+        if use_weighted and "weight" in self.observations[0]:
+            weights = [obs["weight"] for obs in self.observations]
+            weighted_emb = sum(e * w for e, w in zip(embeddings, weights))
+            mean_emb = weighted_emb / sum(weights)
+        else:
+            mean_emb = np.mean(embeddings, axis=0)
+            
         norm = np.linalg.norm(mean_emb)
         if norm > 1e-6:
             mean_emb = mean_emb / norm
@@ -76,13 +84,13 @@ class TrackStateManager:
         self.tracks: Dict[int, TrackState] = {}
         self.max_tracks = max_tracks
 
-    def get_match(self, track_id: int) -> Optional[Tuple[np.ndarray, MatchResult]]:
+    def get_match(self, track_id: int, use_weighted: bool = False) -> Optional[Tuple[np.ndarray, MatchResult]]:
         """Return cached mean embedding and MatchResult if present. Updates LRU order."""
         if track_id in self.tracks and self.tracks[track_id].match_result is not None:
             state = self.tracks[track_id]
             self.tracks.pop(track_id)
             self.tracks[track_id] = state
-            return state.get_mean_embedding(), state.match_result
+            return state.get_mean_embedding(use_weighted=use_weighted), state.match_result
         return None
 
     def update_track(self, track_id: int, embedding: np.ndarray, match_res: MatchResult):
