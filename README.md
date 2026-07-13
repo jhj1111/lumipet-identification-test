@@ -6,12 +6,12 @@ Hello Street Cat 프로젝트의 고양이 개체 식별(Re-Identification) 프�
 
 ## 1. 주요 목표 (Project Goals)
 
-1. **정밀한 개체 식별 정확도 (High Accuracy)**
-   - 고양이 얼굴 및 바디 영역에 특화된 BVRA/MegaDescriptor(Swin-L) 및 Wildlife-Tools 등의 동물 전용 Foundation Model을 연동하여 미세한 자세, 조명, 각도 변화에도 강건한 고양이 매칭 정확도를 보장합니다.
-2. **실시간 스트리밍 추론 (Real-time Efficiency)**
-   - 무거운 특징 추출 모델의 연산 병목을 극대화하여 해결하기 위해, 탐지(YOLOv8) 및 추적(ByteTrack) 연산을 기반으로 한 **상태 제어형 스마트 캐싱 시스템**을 도입하여 높은 FPS 성능을 제공합니다.
-3. **높은 모듈성 및 유연성 (Extensibility & Clean Architecture)**
-   - 컴포넌트들이 결합도가 낮은 인터페이스로 느슨하게 연결되어 있어, 검출기(Detector), 추출기(Extractor), 매처(Matcher) 등의 모듈을 소스 코드 수정 없이 환경설정(`.yaml`) 정의만으로 손쉽게 교체할 수 있습니다.
+- **정밀한 개체 식별 정확도 (High Accuracy)**:
+  - 고양이 얼굴 및 바디 영역에 특화된 `BVRA/MegaDescriptor`(Swin-L) 및 `Wildlife-Tools` 등의 동물 전용 Foundation Model을 연동하여 미세한 자세, 조명, 각도 변화에도 강건한 고양이 매칭 정확도를 보장합니다.
+- **실시간 스트리밍 추론 (Real-time Efficiency)**:
+  - 무거운 특징 추출 모델의 연산 병목을 극대화하여 해결하기 위해, 탐지(YOLOv8) 및 추적(ByteTrack) 연산을 기반으로 한 **상태 제어형 스마트 캐싱 시스템**을 도입하여 높은 FPS 성능을 제공합니다.
+- **높은 모듈성 및 유연성 (Extensibility & Clean Architecture)**:
+  - 컴포넌트들이 결합도가 낮은 인터페이스로 느슨하게 연결되어 있어, 검출기(Detector), 추출기(Extractor), 매처(Matcher) 등의 모듈을 소스 코드 수정 없이 환경설정(`config.yaml`) 정의만으로 손쉽게 교체할 수 있습니다.
 
 ---
 
@@ -51,31 +51,42 @@ flowchart TD
 ### 디렉토리 구조
 ```text
 reid/
+├── cfg/
+│   └── default.yaml      # 기본 설정 정의 파일
 ├── core/
-│   ├── config.py         # YAML 로드 및 CLI 오버라이드가 결합된 중앙 Config
+│   ├── config.py         # YAML 로딩 및 CLI 오버라이드가 결합된 중앙 Config
 │   ├── filters.py        # Laplacian 변동성 및 해상도 기반 ImageQualityFilter
+│   ├── preprocess.py     # OpenCV moments 정렬 및 다중 스케일 크롭 연산 모듈
 │   ├── tracker.py        # 동적 상태 머신(TrackState) 및 LRU 캐시(TrackStateManager)
-│   └── types.py          # BBox, MatchResult, Results 등의 핵심 데이터 전송 객체(DTO)
+│   └── types.py          # BBox, MatchResult, Results 등 데이터 전송 DTO 정의
 ├── data/
-│   ├── loader.py         # 학습 및 검증용 데이터 세트 분할(Gallery/Query) 로더
-│   └── transforms.py     # 데이터 전처리 변환 파이프라인
+│   ├── loader.py         # 갤러리/쿼리 데이터 세트 적재 로더
+│   └── transforms.py     # 이미지 전처리 파이프라인
 ├── engine/
-│   ├── model.py          # 모델의 추상 인터페이스를 보장하는 BaseModel
-│   ├── predictor.py      # 실시간 프레임/비디오 처리 루프를 조정하는 BasePredictor
-│   ├── trainer.py        # 프로젝션 레이어의 Fine-tuning을 제어하는 학습 모듈
-│   └── validator.py      # 추론 성능 분석 모듈
+│   ├── model.py          # 모델 추상화 기반 BaseModel (Strategy 패턴)
+│   ├── predictor.py      # 실시간 스트림 처리 루프 관리 BasePredictor (Template Method 패턴)
+│   ├── trainer.py        # 프로젝션 레이어 학습 루프 관리 BaseTrainer
+│   └── validator.py      # 정확도 지표 검증 관리 BaseValidator
 ├── models/
-│   ├── extractor/        # Wildlife / MegaDescriptor 전용 특징 추출 엔진
-│   ├── matcher/          # FAISS / KNN 코사인 유사도 검색 매처
-│   └── yolo/             # YOLOv8 검출기 및 추적기 모듈
-├── pipeline.py           # 전체 컴포넌트 오케스트레이션 (ReIdPredictor)
-└── cli.py                # 패키지 CLI 진입점 (main 함수)
+│   ├── extractor/        # Wildlife / MegaDescriptor 임베딩 추출 모델 어댑터
+│   ├── matcher/          # FAISS / KNN 코사인 유사도 매칭 알고리즘
+│   ├── yolo/             # YOLOv8 탐지기 및 ByteTrack 추적 인터페이스
+│   └── reid/             # 파이프라인 통합 ReIdModel 및 ReIdPredictor
+├── stream/
+│   ├── input.py          # 입력 미디어(웹캠, 비디오 파일, 디렉터리) 로더
+│   └── overlay.py        # 추론 결과 시각화 오버레이 렌더러
+├── utils/
+│   ├── checks.py         # CUDA 환경 및 하드웨어 디바이스 확인 유틸
+│   ├── hashing.py        # 이미지 중복 방지 검증용 MD5 해시 생성 모듈
+│   └── profiler.py       # 모듈 구간별 소요 시간 측정용 프로파일러
+└── cli.py                # 패키지 CLI 진입점 및 DB 관리 명령 핸들러
 ```
 
 ### 설계 특징
-- **추상화 기반 상속 구조**: 모든 Predictor와 Model은 [BasePredictor](file:///home/jhj/project_ws/lumipet_ws/re-id_test/reid/engine/predictor.py#L11)와 [BaseModel](file:///home/jhj/project_ws/lumipet_ws/re-id_test/reid/engine/model.py)을 상속받아 통일된 데이터 흐름 인터페이스를 준수합니다. 이를 통해 새로운 검출 알고리즘이나 하드웨어 연동 시 유연한 확장이 가능합니다.
+- **추상화 기반 상속 구조 (Template Method & Strategy)**: 모든 Predictor와 Model은 [BasePredictor](file:///home/jhj/project_ws/lumipet_ws/re-id_test/reid/engine/predictor.py)와 [BaseModel](file:///home/jhj/project_ws/lumipet_ws/re-id_test/reid/engine/model.py)을 상속받아 통일된 데이터 흐름 인터페이스를 준수합니다. 이를 통해 새로운 검출 알고리즘이나 하드웨어 연동 시 유연한 확장이 가능합니다.
 - **컨테이너화 설계 (`reid/container.py`)**: 의존성 주입 패턴(Dependency Injection)을 따라 구체적인 객체(Faiss vs KNN, MegaDescriptor vs Wildlife) 생성을 중앙 빌더 함수에 위임하여 부품 교체 방식을 보장합니다.
-- **분권형 트랙 상태 관리**: 각 고양이의 실시간 임베딩 이력 및 상태 머신 전이(Hysteresis)는 개별 [TrackState](file:///home/jhj/project_ws/lumipet_ws/re-id_test/reid/core/tracker.py#L5)에 완전히 캡슐화되어 있어, 코드가 선언적이고 간결합니다.
+- **분권형 트랙 상태 관리**: 각 고양이의 실시간 임베딩 이력 및 상태 머신 전이(Hysteresis)는 개별 [TrackState](file:///home/jhj/project_ws/lumipet_ws/re-id_test/reid/core/tracker.py)에 완전히 캡슐화되어 있어, 코드가 선언적이고 간결합니다.
+- **SQLite 기반 영구 저장 매체**: 기존 NumPy `.npz` 방식에서 **SQLite 데이터베이스** 구조로 마이그레이션하여 이미지 파일 MD5 해시 기반 중복 등록을 원천 차단하고, 대용량 데이터를 단일 트랜잭션으로 빠르게 처리하는 배치 등록(Batch Registration)을 지원합니다.
 
 ---
 
@@ -89,8 +100,11 @@ reid/
 python3 -m venv .venv
 source .venv/bin/activate
 
-# 의존성 패키지와 현 프로젝트를 개발자 모드로 패키지 등록/설치
-pip install -e .
+# 의존성 패키지와 현 프로젝트를 개발자 모드로 패키지 등록/설치 (CPU 환경)
+pip install -e ".[cpu]"
+
+# ONNX Runtime GPU 및 CUDA 지원 런타임을 연계할 경우 (GPU 환경)
+pip install -e ".[gpu]"
 ```
 
 ---
@@ -99,32 +113,51 @@ pip install -e .
 
 개발자 모드로 설치가 완료되면, CLI 인터페이스인 `reid` 명령어를 통해 실행할 수 있습니다. 진입점은 `reid/cli.py`에 바인딩되어 동작합니다.
 
-### 1. 고양이 특징 등록 (DB 생성)
-학습/등록 폴더 구조(`datasets/개체명/*.jpg`) 내의 고양이들의 특징 벡터를 추출하여 데이터베이스(`embeddings/white_db.npz`)에 적재합니다.
+### 1. 고양이 특징 등록 및 DB 구축 (register)
+지정한 등록 폴더(`datasets/개체명/*.jpg`) 내의 이미지에서 고양이들의 특징 벡터를 추출하여 SQLite 데이터베이스(`embeddings/db.db`)에 배치 등록합니다. 이 과정에서 이미지 파일의 MD5 해시를 계산하여 이미 등록된 중복 이미지는 자동으로 건너뜁니다.
 ```bash
 reid register source=./datasets/heellostreetcat-individuals
 ```
 *(단일 이미지 파일 등록 시: `reid register source=이미지경로 label=고양이이름`)*
 
-### 2. 실시간 비디오 / 웹캠 추론 및 매칭
-지정한 비디오 소스 또는 웹캠을 구동하고 화면상에 검출 결과를 시각화 렌더링합니다.
+### 2. 실시간 비디오 / 웹캠 추론 및 매칭 (predict)
+지정한 비디오 소스 또는 웹캠을 구동하고 화면상에 검출 결과를 실시간 시각화 렌더링합니다.
 ```bash
-# 실시간 웹캠 추론
+# 실시간 웹캠 추론 (0번 카메라)
 reid predict source=0
 
 # 비디오 파일 기반 추론
 reid predict source=./video.mp4
 ```
 
-### 3. 검증 모드 (Validation)
-보유한 고양이 데이터셋 내에서 갤러리(Gallery)와 쿼리(Query)를 분할하고 탑-k 유사도 분류 정확도 지표를 추출합니다.
+### 3. 등록 고양이 정보 조회 및 삭제 (list, delete)
+데이터베이스에 적재된 고양이 개체 목록과 개수 통계를 조회하거나 특정 개체의 데이터를 삭제합니다.
 ```bash
-reid val source=./datasets/heellostreetcat-individuals
+# 등록된 개체 목록 조회
+reid list
+
+# 특정 개체(나비) 데이터 DB에서 삭제
+reid delete label=Nabi
 ```
 
-### 4. 파인튜닝 학습 (Fine-tuning)
-백본(Backbone) 모델 가중치를 동결한 뒤, 프로젝트 전용 개체 분류 임베딩을 구성하기 위해 Projection Layer 학습을 구동합니다.
+### 4. 특징 추출 모델 교체 및 마이그레이션 (migrate)
+백본 모델이나 학습 가중치를 교체한 경우, DB에 기록된 원본 이미지 파일 경로를 따라 현재 활성화된 모델로 피처(임베딩)를 일괄 재추출하여 데이터베이스 정보를 갱신합니다.
 ```bash
+reid migrate
+```
+
+### 5. 가속 모델 파일 내보내기 (export)
+현재 특징 추출기 백본 모델을 ONNX Runtime 또는 TensorRT에서 구동 가능한 최적화 파일 포맷으로 내보냅니다.
+```bash
+reid export
+```
+
+### 6. 검증 모드 (val) 및 파인튜닝 학습 (train)
+```bash
+# 정확도 검증 지표 산출
+reid val source=./datasets/heellostreetcat-individuals
+
+# Projection Layer 훈련 실행
 reid train source=./datasets/heellostreetcat-individuals epochs=10
 ```
 
@@ -132,14 +165,27 @@ reid train source=./datasets/heellostreetcat-individuals epochs=10
 
 ## 6. 주요 세부 설정 설명 (`config.yaml`)
 
-[config.yaml](file:///home/jhj/project_ws/lumipet_ws/re-id_test/config.yaml)을 수정하여 알고리즘을 즉시 미세 조정할 수 있습니다.
+[config.yaml](file:///home/jhj/project_ws/lumipet_ws/re-id_test/config.yaml)을 수정하여 알고리즘 및 가속 엔진 동작을 세부 조율할 수 있습니다.
 
-- **추적 및 잠금 임계치 설정**
-  - `threshold_candidate: 0.70`: 고양이라고 판단하기 시작하는 유사도의 하한 수치.
-  - `threshold_lock: 0.85`: 고양이 ID의 판정을 확정 락(Lock) 상태로 잠그는 임계치.
-  - `threshold_hysteresis: 0.55`: 잠금 해제 임계값 (매칭 신뢰도가 급격히 하락해 0.55 미만이 될 때 Lock 해제).
-  - `candidate_interval: 10`: 후보(Candidate) 상태 시 추가 정보 수집을 위한 재매칭 프레임 주기.
-  - `lock_interval: 60`: 락(Locked) 상태 시 개체 판정 유지를 검증하는 주기.
-- **이미지 선명도/해상도 필터**
-  - `min_bbox_width` / `min_bbox_height: 32`: 특징을 뽑기에 너무 작은 이미지를 기각할 박스 가로/세로 최저치.
-  - `blur_threshold: 10.0`: Laplacian 분산 값을 기초로 한 흔들림(Blur) 감쇄 수치 (0.0 설정 시 필터 꺼짐).
+| 설정 항목 | 기본값 | 설명 |
+|---|---|---|
+| **use_onnx** | `False` | ONNX Runtime 가속 백엔드 사용 여부 |
+| **use_tensorrt** | `False` | TensorRT 가속 백엔드 사용 여부 |
+| **detector_weights** | `"weights/yolo26n.pt"` | YOLOv8 검출기 모델 가중치 파일 경로 |
+| **extractor_weights** | `"weights/wildlife_tools_train_fine_07.pth"` | 특징 추출기 모델 가중치 파일 경로 |
+| **db_path** | `"embeddings/cream_heroes_fine_07.db"` | SQLite 데이터베이스 저장 경로 |
+| **extractor_type** | `"wildlife"` | 특징 추출기 모델 종류 (`wildlife` 또는 `mega_descriptor`) |
+| **matcher_type** | `"faiss"` | 유사도 검색기 유형 (`faiss` 또는 `knn`) |
+| **threshold** | `0.2` | 매칭 수락 코사인 유사도 한계 임계치 |
+| **k** | `3` | FAISS KNN Top-K 매칭 이웃 개수 |
+| **use_weighted_mean** | `True` | 누적 임베딩 시 선명도 및 면적 기반 가중치 반영 여부 |
+| **use_multi_scale_crop**| `False` | 다중 스케일 크롭 사용 여부 |
+| **use_alignment** | `False` | Moments 기반 이미지 회전 정렬 사용 여부 |
+| **threshold_candidate**| `0.70` | 후보군 판정 최소 유사도 |
+| **threshold_lock** | `0.85` | 신원 판정 락(Lock) 최소 유사도 |
+| **threshold_hysteresis**| `0.55` | 락 해제 한계 유사도 (이하 낙하시 Unknown 강등) |
+| **candidate_interval** | `20` | 후보군 상태에서의 추가 검증/재매칭 프레임 주기 |
+| **lock_interval** | `60` | 락 상태에서의 재검증 프레임 주기 |
+| **min_bbox_width / height**| `32` | 특징 추출을 허용할 바운딩 박스 최소 가로/세로 픽셀값 |
+| **blur_threshold** | `10.0` | Laplacian 분산 기반의 흔들림(Blur) 감쇄 수치 |
+| **device** | `"cuda"` | 추론 기기 선택 (`cuda` 또는 `cpu`) |
