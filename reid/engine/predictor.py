@@ -127,8 +127,15 @@ class BasePredictor(ABC):
             fps = self.loader.get_fps()
             w, h = self.loader.get_size()
             out_video_path = save_path or getattr(self.cfg, "save_path", "output.mp4") or "output.mp4"
+            ext = os.path.splitext(str(out_video_path))[1].lower()
+            if ext == '.webm':
+                fourcc = cv2.VideoWriter_fourcc(*'VP80')
+            elif ext == '.avi':
+                fourcc = cv2.VideoWriter_fourcc(*'XVID')
+            else:
+                fourcc = cv2.VideoWriter_fourcc(*'mp4v')
             self.video_writer = cv2.VideoWriter(
-                str(out_video_path), cv2.VideoWriter_fourcc(*'mp4v'), fps, (w, h)
+                str(out_video_path), fourcc, fps, (w, h)
             )
             print(f"Saving results to: {out_video_path}")
 
