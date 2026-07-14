@@ -86,7 +86,7 @@ class Config:
         pass
 
     @classmethod
-    def load(cls, yaml_path: Union[str, Path]) -> "Config":
+    def load(cls, yaml_path: Union[str, Path], args: Optional[List[str]] = None) -> "Config":
         """Load config from YAML and override with CLI arguments."""
         config = cls()
         
@@ -100,7 +100,8 @@ class Config:
                             setattr(config, k, v)
         
         # 2. Override with CLI arguments (key=value style)
-        cli_args = cls._parse_cli(sys.argv[1:])
+        target_args = sys.argv[1:] if args is None else args
+        cli_args = cls._parse_cli(target_args)
         for k, v in cli_args.items():
             if hasattr(config, k):
                 # Type conversion based on default value type
@@ -178,9 +179,9 @@ class Config:
 
 _config = None
 
-def get_config(yaml_path: Union[str, Path, None] = None) -> Config:
+def get_config(yaml_path: Union[str, Path, None] = None, args: Optional[List[str]] = None) -> Config:
     global _config
     yaml_path = get_cfg_path(yaml_path)
     if _config is None:
-        _config = Config.load(yaml_path=yaml_path)
+        _config = Config.load(yaml_path=yaml_path, args=args)
     return _config

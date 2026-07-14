@@ -44,7 +44,7 @@ class BasePredictor(ABC):
         # self.loader = StreamLoader(source)
         return self.predict(source)
 
-    def predict(self, source: Union[str, Path, int]) -> Any:
+    def predict(self, source: Union[str, Path, int], save_path: Optional[Union[str, Path]] = None, on_frame: Optional[Any] = None) -> Any:
         """Perform predictions on single input or stream loader sources."""
         import os
 
@@ -92,7 +92,8 @@ class BasePredictor(ABC):
             res = self.predict_once(frame)
 
             # Draw overlay and show/save if Results object is returned
-            if hasattr(res, 'boxes') and (self.cfg.show or self.cfg.save):
+            do_save = self.cfg.save or (save_path is not None)
+            if hasattr(res, 'boxes') and (self.cfg.show or do_save):
                 annotated_frame = self.draw_overlay(res)
 
                 if self.cfg.show and is_image_file:
@@ -101,37 +102,43 @@ class BasePredictor(ABC):
                     while True:
                         key = cv2.waitKey(0) & 0xFF
                         if key == ord('s'):
-                            cv2.imwrite("output_result.png", annotated_frame)
-                            print("Saved prediction result to: output_result.png")
+                            out_img_path = save_path or getattr(self.cfg, "save_path", "output_result.png") or "output_result.png"
+                            cv2.imwrite(str(out_img_path), annotated_frame)
+                            print(f"Saved prediction result to: {out_img_path}")
                             break
                         elif key == ord('q'):
                             break
                     cv2.destroyAllWindows()
-                elif self.cfg.save:
-                    # show=False but save=True: save unconditionally, no key wait
-                    cv2.imwrite("output_result.png", annotated_frame)
-                    print("Saved prediction result to: output_result.png")
+                elif do_save:
+                    out_img_path = save_path or getattr(self.cfg, "save_path", "output_result.png") or "output_result.png"
+                    cv2.imwrite(str(out_img_path), annotated_frame)
+                    print(f"Saved prediction result to: {out_img_path}")
+
+            if on_frame is not None:
+                on_frame(1, 1, res)
 
             return res
 
         self.loader = StreamLoader(source)
 
-        # Setup video writer output if save=True
-        if self.cfg.save:
+        # Setup video writer output if save=True or save_path is provided
+        do_save = self.cfg.save or (save_path is not None)
+        if do_save:
             fps = self.loader.get_fps()
             w, h = self.loader.get_size()
-            save_path = "output.mp4"
+            out_video_path = save_path or getattr(self.cfg, "save_path", "output.mp4") or "output.mp4"
             self.video_writer = cv2.VideoWriter(
-                save_path, cv2.VideoWriter_fourcc(*'mp4v'), fps, (w, h)
+                str(out_video_path), cv2.VideoWriter_fourcc(*'mp4v'), fps, (w, h)
             )
-            print(f"Saving results to: {save_path}")
+            print(f"Saving results to: {out_video_path}")
 
         paused = False
         results_list = []
         results_list_break = False
 
         try:
-            for path, frame in self.loader:
+            total_len = self.loader.get_len()
+            for idx, (path, frame) in enumerate(self.loader):
                 start_time = time.perf_counter()
 
                 # 1. Run inference
@@ -152,15 +159,13 @@ class BasePredictor(ABC):
                     # Calculate FPS based on monotonic timers and actual processing time
                     current_fps = 1000.0 / max(total_time_ms, 1e-3)
                     if self.fps_ema is None:
-                        self.fps_ema = current_fps
+                         self.fps_ema = current_fps
                     else:
-                        self.fps_ema = 0.9 * self.fps_ema + 0.1 * current_fps
+                         self.fps_ema = 0.9 * self.fps_ema + 0.1 * current_fps
 
-                    cv2.putText(annotated_frame, f"FPS: {self.fps_ema:.1f}", (10, 30),
-                                cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 0, 255), 2)
-
-                    # Display if show=True
                     if self.cfg.show:
+                        cv2.putText(annotated_frame, f"FPS: {self.fps_ema:.1f}", (10, 30),
+                                    cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 0, 255), 2)
                         cv2.imshow("Lumipet Re-ID", annotated_frame)
                         key = cv2.waitKey(int(self.loader.get_fps())) & 0xFF
                         if key == ord('q'):
@@ -185,6 +190,9 @@ class BasePredictor(ABC):
                     if self.video_writer:
                         self.video_writer.write(annotated_frame)
 
+                if on_frame is not None:
+                    on_frame(idx + 1, total_len, res)
+
         finally:
             # Safe resource cleanup and reference deletion
             if self.video_writer:
@@ -195,7 +203,6 @@ class BasePredictor(ABC):
             if self.profiler and self.profiler.enabled:
                 print(self.profiler.get_summary_string())
                 self.profiler.save_csv(source_name, timestamp)
-
 
         return results_list
 

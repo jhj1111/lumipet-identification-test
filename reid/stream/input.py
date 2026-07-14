@@ -59,3 +59,10 @@ class StreamLoader:
             h = int(self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
             return (w, h)
         return (640, 480)
+
+    def get_len(self) -> int:
+        if self.is_video:
+            if self.cap:
+                return int(self.cap.get(cv2.CAP_PROP_FRAME_COUNT))
+            return 0
+        return len(self.image_files)

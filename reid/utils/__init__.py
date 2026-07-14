@@ -46,5 +46,5 @@ def get_accelerated_model_path(
 
 if __name__ == "__main__":
     import os
-    os.chdir("/home/jhj/project_ws/lumipet_ws/re-id_test/reid/cfg/")
+    os.chdir("//reid/cfg/")
     print(f"result = {get_cfg_path()}")
