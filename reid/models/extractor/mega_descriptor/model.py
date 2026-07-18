@@ -30,25 +30,26 @@ class MegaDesExtractorModel(ExtractorModel):
         Loads backbone and projection weights into CombinedModel from step1/step2 checkpoints or raw state_dict.
         Returns True if successful, False otherwise.
         """
+        from reid.utils import LOGGER
+        from pathlib import Path
+
         if not weights_path or not os.path.exists(weights_path):
-            print("No custom weights provided or path does not exist.")
+            LOGGER.warning("No custom weights provided or file path does not exist.")
             return False
 
-        print(f"Loading weights from {weights_path}")
         try:
             checkpoint = torch.load(weights_path, map_location=self.cfg.device, weights_only=False)
             
             # Case 1: Checkpoint dictionary with 'model' key (step1/step2 checkpoint)
             if isinstance(checkpoint, dict) and 'model' in checkpoint:
-                # Loads both 'backbone.xxx' and 'projection.xxx' simultaneously
                 combined_model.load_state_dict(checkpoint['model'], strict=False)
-                print("Successfully loaded combined model weights (backbone + projection).")
+                LOGGER.info(f"🚀 Extractor loaded: '{Path(weights_path).name}' (Device: {self.cfg.device}, Dim: 512, Format: PyTorch)")
                 return True
                 
             # Case 2: Checkpoint dictionary containing only 'projection'
             elif isinstance(checkpoint, dict) and 'projection' in checkpoint:
                 combined_model.projection.load_state_dict(checkpoint['projection'])
-                print("Successfully loaded projection weights from checkpoint structure.")
+                LOGGER.info(f"🚀 Extractor projection loaded: '{Path(weights_path).name}' (Device: {self.cfg.device}, Dim: 512, Format: PyTorch)")
                 return True
                 
             # Case 3: Raw state dict
@@ -58,16 +59,17 @@ class MegaDesExtractorModel(ExtractorModel):
                     combined_model.load_state_dict(checkpoint, strict=False)
                 else:
                     combined_model.projection.load_state_dict(checkpoint)
-                print("Successfully loaded raw state_dict.")
+                LOGGER.info(f"🚀 Extractor loaded raw state_dict: '{Path(weights_path).name}' (Device: {self.cfg.device}, Dim: 512, Format: PyTorch)")
                 return True
                 
         except Exception as e:
-            print(f"Error loading weights: {e}")
+            LOGGER.error(f"Error loading weights from '{weights_path}': {e}")
             
         return False
 
     def _load_model(self, weights: str):
         """Build model architecture and attempt combined weights loading."""
+        from reid.utils import LOGGER
         backbone = timm.create_model(self.model_name, pretrained=True, num_classes=0)
         for param in backbone.parameters():
             param.requires_grad = False
@@ -100,11 +102,12 @@ class MegaDesExtractorModel(ExtractorModel):
             combined_model.has_custom_weights = True
             self.embedding_size = 512
         else:
-            print("Falling back to raw backbone model (1536-dim).")
+            LOGGER.info(f"Falling back to raw backbone model '{self.model_name}' ({num_features}-dim).")
             combined_model.has_custom_weights = False
             self.embedding_size = num_features
 
         self.model = combined_model
+
 
     def _get_trainer(self) -> "ExtractorTrainer":
         from reid.models.extractor.mega_descriptor.train import MegaDesExtractorTrainer

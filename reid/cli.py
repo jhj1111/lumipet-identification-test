@@ -8,8 +8,15 @@ from reid.models import ReIdModel
 
 
 def main() -> None:
+    from reid.utils import setup_cuda_libs, set_logging, LOGGER
+    setup_cuda_libs()
+
+
     # 1. Load config and handle CLI overrides (key=value)
     cfg = get_config()
+    set_logging(verbose=getattr(cfg, "verbose", "INFO"), log_file=getattr(cfg, "log_file", None))
+
+
     
     # 2. Set positional mode if provided
     if len(sys.argv) > 1 and "=" not in sys.argv[1]:
@@ -23,14 +30,15 @@ def main() -> None:
     if cfg.mode == "list":
         extractor = build_extractor(cfg)
         labels_summary = extractor.store.list_labels()
-        print("\n=== Registered Cats Summary ===")
+        LOGGER.info("\n=== Registered Cats Summary ===")
         if not labels_summary:
-            print("No cats registered in the database.")
+            LOGGER.info("No cats registered in the database.")
         else:
             for label, count in labels_summary.items():
-                print(f" - {label}: {count} embedding(s)")
-        print("===============================\n")
+                LOGGER.info(f" - {label}: {count} embedding(s)")
+        LOGGER.info("===============================\n")
         return
+
 
     elif cfg.mode == "delete":
         # Extract label argument from CLI overrides
@@ -40,13 +48,14 @@ def main() -> None:
                 label_to_delete = arg.split("=", 1)[1]
                 break
         if not label_to_delete:
-            print("Error: Please specify the label to delete, e.g., 'reid delete label=Nabi'")
+            LOGGER.error("Please specify the label to delete, e.g., 'reid delete label=Nabi'")
             return
             
         extractor = build_extractor(cfg)
         count = extractor.store.delete_label(label_to_delete)
-        print(f"Deleted {count} embedding(s) for label: {label_to_delete}")
+        LOGGER.info(f"Deleted {count} embedding(s) for label: {label_to_delete}")
         return
+
 
     elif cfg.mode == "migrate":
         extractor = build_extractor(cfg)
@@ -54,22 +63,22 @@ def main() -> None:
         cursor.execute("SELECT label, image_path FROM embeddings")
         rows = cursor.fetchall()
         if not rows:
-            print("No records found in database to migrate.")
+            LOGGER.info("No records found in database to migrate.")
             return
 
-        print(f"Found {len(rows)} records. Verifying original files on disk...")
+        LOGGER.info(f"Found {len(rows)} records. Verifying original files on disk...")
         valid_files = []
         for label, img_path in rows:
             if img_path and os.path.exists(img_path):
                 valid_files.append((img_path, label))
             else:
-                print(f"Warning: Original file missing, skipping: {img_path}")
+                LOGGER.warning(f"Original file missing, skipping: {img_path}")
 
         if not valid_files:
-            print("Error: No original images exist on disk. Migration aborted.")
+            LOGGER.error("No original images exist on disk. Migration aborted.")
             return
 
-        print(f"Migrating {len(valid_files)} embeddings using active model: {cfg.model_name}")
+        LOGGER.info(f"Migrating {len(valid_files)} embeddings using active model: {cfg.model_name}")
         
         # Clear database and re-register
         extractor.store.clear()
@@ -81,12 +90,13 @@ def main() -> None:
                 img_hash = calculate_md5(img_path)
                 valid_registrations.append((img_path, img_label, img_hash))
             except Exception as e:
-                print(f"Error calculating hash for {img_path}: {e}")
+                LOGGER.error(f"Error calculating hash for {img_path}: {e}")
 
         # Call public batch registration method from extractor
         extractor.register_batch_images(valid_registrations)
-        print("Migration completed successfully.")
+        LOGGER.info("Migration completed successfully.")
         return
+
 
     # 5. Build components for inference modes
     detector = build_detector(cfg)
@@ -118,8 +128,9 @@ def main() -> None:
         extractor.val(pipeline=pipeline)
     
     else:
-        print(f"Unknown mode: {cfg.mode}")
-        print("Available modes: predict, register, list, delete, migrate, train, val, export")
+        LOGGER.error(f"Unknown mode: {cfg.mode}")
+        LOGGER.info("Available modes: predict, register, list, delete, migrate, train, val, export")
+
 
 if __name__ == "__main__":
     main()

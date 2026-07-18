@@ -98,21 +98,24 @@ class BasePredictor(ABC):
 
                 if self.cfg.show and is_image_file:
                     cv2.imshow("Lumipet Re-ID", annotated_frame)
-                    print("Press 's' to save, 'q' to quit (no save).")
+                    from reid.utils import LOGGER
+                    LOGGER.info("Press 's' to save, 'q' to quit (no save).")
                     while True:
                         key = cv2.waitKey(0) & 0xFF
                         if key == ord('s'):
                             out_img_path = save_path or getattr(self.cfg, "save_path", "output_result.png") or "output_result.png"
                             cv2.imwrite(str(out_img_path), annotated_frame)
-                            print(f"Saved prediction result to: {out_img_path}")
+                            LOGGER.info(f"Saved prediction result to: {out_img_path}")
                             break
                         elif key == ord('q'):
                             break
                     cv2.destroyAllWindows()
                 elif do_save:
+                    from reid.utils import LOGGER
                     out_img_path = save_path or getattr(self.cfg, "save_path", "output_result.png") or "output_result.png"
                     cv2.imwrite(str(out_img_path), annotated_frame)
-                    print(f"Saved prediction result to: {out_img_path}")
+                    LOGGER.info(f"Saved prediction result to: {out_img_path}")
+
 
             if on_frame is not None:
                 on_frame(1, 1, res)
@@ -137,7 +140,8 @@ class BasePredictor(ABC):
             self.video_writer = cv2.VideoWriter(
                 str(out_video_path), fourcc, fps, (w, h)
             )
-            print(f"Saving results to: {out_video_path}")
+            from reid.utils import LOGGER
+            LOGGER.info(f"Saving results to: {out_video_path}")
 
         paused = False
         results_list = []
@@ -208,8 +212,10 @@ class BasePredictor(ABC):
             if self.cfg.show:
                 cv2.destroyAllWindows()
             if self.profiler and self.profiler.enabled:
-                print(self.profiler.get_summary_string())
+                from reid.utils import LOGGER
+                LOGGER.info("\n" + self.profiler.get_summary_string())
                 self.profiler.save_csv(source_name, timestamp)
+
 
         return results_list
 

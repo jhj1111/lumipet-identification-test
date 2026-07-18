@@ -105,8 +105,10 @@ class EmbeddingStore:
             cursor.execute(self.SQL_SELECT_DIFF_MODELS, (model_name,))
             diff_models = [row[0] for row in cursor.fetchall()]
             if diff_models:
-                print(f"Warning: Database contains embeddings from a different model(s): {diff_models}. "
-                      f"Please run 'reid migrate' to regenerate features.")
+                from reid.utils.logger import LOGGER
+                LOGGER.warning(f"Database contains embeddings from a different model(s): {diff_models}. "
+                               f"Please run 'reid migrate' to regenerate features.")
+
             
             cursor.execute(self.SQL_SELECT_ALL_BY_MODEL, (model_name,))
         else:

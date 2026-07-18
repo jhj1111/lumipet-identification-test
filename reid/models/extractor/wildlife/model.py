@@ -30,11 +30,14 @@ class WildlifeExtractorModel(ExtractorModel):
         """Load raw timm backbone and infer features shape dynamically."""
         self.model = timm.create_model(self.model_name, pretrained=True, num_classes=0)
         
+        from reid.utils import LOGGER
+        from pathlib import Path
+
         # Adjust imgsz dynamically based on model's default expected input size
         if hasattr(self.model, 'default_cfg') and 'input_size' in self.model.default_cfg:
             model_imgsz = self.model.default_cfg['input_size'][1]
             if self.cfg.imgsz != model_imgsz:
-                print(f"Info: Adjusting configuration imgsz from {self.cfg.imgsz} to {model_imgsz} to match model requirements.")
+                LOGGER.info(f"Adjusting configuration imgsz from {self.cfg.imgsz} to {model_imgsz} to match model requirements.")
                 self.cfg.imgsz = model_imgsz
         
         # Infer embedding size dynamically using dummy input
@@ -45,12 +48,13 @@ class WildlifeExtractorModel(ExtractorModel):
             self.embedding_size = dummy_out.shape[1]
             
         if weights and os.path.exists(weights):
-            print(f"Loading weights from {weights}")
             try:
                 state_dict = torch.load(weights, weights_only=True, map_location=self.cfg.device)
                 self.model.load_state_dict(state_dict)
+                LOGGER.info(f"🚀 Extractor loaded: '{Path(weights).name}' (Device: {self.cfg.device}, Dim: {self.embedding_size}, Format: PyTorch)")
             except Exception as e:
-                print(f"Error loading weights: {e}")
+                LOGGER.error(f"Failed loading weights from '{weights}': {e}")
+
 
     def _get_trainer(self) -> "WildlifeExtractorTrainer":
         """Return the training wrapper."""

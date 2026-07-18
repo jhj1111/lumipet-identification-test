@@ -56,8 +56,10 @@ class CatDataLoader:
         
         # Structure: dataset_path/label/**/*.jpg
         if not os.path.exists(self.dataset_path):
-            print(f"Warning: Dataset path {self.dataset_path} does not exist.")
+            from reid.utils.logger import LOGGER
+            LOGGER.warning(f"Dataset path {self.dataset_path} does not exist.")
             return [], []
+
 
         for label in sorted(os.listdir(self.dataset_path)):
             label_dir = os.path.join(self.dataset_path, label)

@@ -38,7 +38,8 @@ class ExtractorValidator(BaseValidator):
                 pipeline.predictor.matcher.index.reset()
 
             # 2. Build Temporary Gallery
-            print(f"Building gallery DB with {len(gallery_data)} images...")
+            from reid.utils import LOGGER
+            LOGGER.info(f"Building gallery DB with {len(gallery_data)} images...")
             gallery_embeddings = []
             gallery_labels = []
             
@@ -62,7 +63,8 @@ class ExtractorValidator(BaseValidator):
                 # Fit the matcher with our temporary gallery
                 pipeline.predictor.matcher.fit(np.vstack(gallery_embeddings), gallery_labels)
             else:
-                print("Error: Could not extract any embeddings for the gallery.")
+                from reid.utils import LOGGER
+                LOGGER.error("Could not extract any embeddings for the gallery.")
                 return {}
 
             # 3. Evaluate on Query
@@ -70,7 +72,8 @@ class ExtractorValidator(BaseValidator):
             total = len(query_data)
             latencies = []
             
-            print(f"Validating on {total} query images...")
+            from reid.utils import LOGGER
+            LOGGER.info(f"Validating on {total} query images...")
             for img_path, true_label in tqdm(query_data, desc="Query"):
                 start_time = time.time()
                 
@@ -88,7 +91,7 @@ class ExtractorValidator(BaseValidator):
             accuracy = correct / total if total > 0 else 0
             avg_latency = np.mean(latencies)
             
-            print(f"\nResult -> Accuracy: {accuracy:.4f}, Avg Latency: {avg_latency:.4f}s")
+            LOGGER.info(f"Result -> Accuracy: {accuracy:.4f}, Avg Latency: {avg_latency:.4f}s")
             return {"accuracy": accuracy, "latency": avg_latency}
         finally:
             # Restore original flags

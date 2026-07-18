@@ -26,7 +26,8 @@ class ExtractorPredictor(BasePredictor):
                 import onnxruntime as ort
                 providers = ['CUDAExecutionProvider', 'CPUExecutionProvider'] if "cuda" in str(self.device) else ['CPUExecutionProvider']
                 self.onnx_session = ort.InferenceSession(str(onnx_path), providers=providers)
-                print(f"ONNX Runtime acceleration loaded successfully from {onnx_path}")
+                from reid.utils import LOGGER
+                LOGGER.info(f"⚡ Extractor ONNX loaded: '{Path(onnx_path).name}' (Provider: {providers[0]})")
 
     def preprocess(self, im: Any) -> torch.Tensor:
         """Convert image to tensor and apply transforms."""
@@ -169,7 +170,8 @@ class ExtractorPredictor(BasePredictor):
             imgsz = getattr(self.cfg, "imgsz", 384)
             dummy_input = torch.randn(1, 3, imgsz, imgsz, device=self.device).float()
             
-            print(f"Exporting Extractor model to ONNX format: {output_path}...")
+            from reid.utils import LOGGER
+            LOGGER.info(f"Exporting Extractor model to ONNX format: {output_path}...")
             torch.onnx.export(
                 self.model,
                 dummy_input,
@@ -191,18 +193,18 @@ class ExtractorPredictor(BasePredictor):
         # Simplify using onnx-simplifier if available
         try:
             import onnxsim
-            print("Simplifying ONNX graph using onnxsim...")
+            LOGGER.info("Simplifying ONNX graph using onnxsim...")
             model_simplified, check = onnxsim.simplify(str(output_path))
             if check:
                 onnx.save(model_simplified, str(output_path))
-                print("ONNX graph simplified successfully.")
+                LOGGER.info("ONNX graph simplified successfully.")
             else:
-                print("Warning: ONNX simplification check failed. Using fallback model.")
+                LOGGER.warning("ONNX simplification check failed. Using fallback model.")
         except ImportError:
-            print("Info: onnx-simplifier not installed. Skipping simplification step.")
+            LOGGER.info("onnx-simplifier not installed. Skipping simplification step.")
             
         # Add metadata props
-        print("Embedding config metadata properties...")
+        LOGGER.info("Embedding config metadata properties...")
         onnx_model = onnx.load(str(output_path))
         
         metadata = {
@@ -223,6 +225,7 @@ class ExtractorPredictor(BasePredictor):
             meta.value = v
             
         onnx.save(onnx_model, str(output_path))
-        print(f"Export completed successfully. File saved at: {output_path}")
+        LOGGER.info(f"Export completed successfully. File saved at: {output_path}")
         return str(output_path)
+
 

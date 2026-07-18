@@ -56,12 +56,14 @@ class BaseTrainer(ABC):
                 pbar.set_postfix({'loss': f"{loss:.4f}"})
 
             val_acc = self.validate()
-            print(f"Validation Accuracy: {val_acc:.2f}%")
+            from reid.utils import LOGGER
+            LOGGER.info(f"Validation Accuracy: {val_acc:.2f}%")
 
             if val_acc > best_acc:
                 best_acc = val_acc
                 self.save_model()
-                print(f"Saved best model weights to {self.get_save_path()}")
+                LOGGER.info(f"Saved best model weights to {self.get_save_path()}")
+
 
     def train_step(self, batch) -> float:
         """Perform single forward, loss computation, backpropagation, and weight update."""

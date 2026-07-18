@@ -52,7 +52,9 @@ class ReIdPredictor(BasePredictor):
                 )
             self.matcher.fit(embeddings, labels)
         else:
-            print("Warning: Embedding database is empty.")
+            from reid.utils.logger import LOGGER
+            LOGGER.warning("Embedding database is empty.")
+
 
     def reset(self) -> None:
         """Reset the track state cache."""
