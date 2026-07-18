@@ -52,6 +52,8 @@ tracker: "cfg/trackers/fasttrack.yaml"
 device: "cuda"  # set to "cpu" if no GPU
 fp16: True
 save_path: null
+verbose: "INFO" # Logging level: "INFO", "DEBUG", "WARNING", "ERROR", or boolean (True/False)
+log_file: null  # Optional file path to save logs (e.g. "logs/reid.log")
 
 # Train, Val Settings
 batch_size: 8

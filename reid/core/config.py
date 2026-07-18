@@ -74,6 +74,9 @@ class Config:
     track: bool = True
     tracker: str = "cfg/trackers/bytetrack.yaml"
     fp16: bool = True
+    verbose: Union[bool, str] = "INFO"
+    log_file: Optional[str] = None
+
 
     
     # CLI Task Controls
@@ -121,9 +124,12 @@ class Config:
         
         # 3. Auto-select device (Handle CUDA fallback)
         from reid.utils.checks import select_device
+        from reid.utils.logger import set_logging
         config.device = select_device(config.device)
+        set_logging(verbose=config.verbose, log_file=config.log_file)
                     
         return config
+
 
     @staticmethod
     def _parse_cli(args: List[str]) -> Dict[str, Any]:

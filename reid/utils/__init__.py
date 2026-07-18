@@ -1,6 +1,8 @@
 from pathlib import Path
 from typing import Union, Optional
 from .hashing import calculate_md5
+from .checks import setup_cuda_libs
+from .logger import LOGGER, set_logging
 
 FILE = Path(__file__).resolve() # reid/utils
 ROOT = FILE.parents[1]  # reid
