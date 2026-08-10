@@ -24,7 +24,6 @@ class WildlifeExtractorModel(ExtractorModel):
         
         super().__init__(model_path=m_path, model_name=m_name)
         self.embedding_size = 0
-        self._load_model(self.model_path)
 
     def _load_model(self, weights: str) -> None:
         """Load raw timm backbone and infer features shape dynamically."""

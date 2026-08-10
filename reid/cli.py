@@ -28,8 +28,9 @@ def main() -> None:
 
     # 4. Handle DB operations that don't need full pipeline models
     if cfg.mode == "list":
-        extractor = build_extractor(cfg)
-        labels_summary = extractor.store.list_labels()
+        from reid.models.extractor import EmbeddingStore
+        
+        labels_summary = EmbeddingStore(cfg.db_path).list_labels()
         LOGGER.info("\n=== Registered Cats Summary ===")
         if not labels_summary:
             LOGGER.info("No cats registered in the database.")
@@ -42,6 +43,8 @@ def main() -> None:
 
     elif cfg.mode == "delete":
         # Extract label argument from CLI overrides
+        from reid.models.extractor import EmbeddingStore
+
         label_to_delete = None
         for arg in sys.argv[2:]:
             if arg.startswith("label="):
@@ -50,9 +53,8 @@ def main() -> None:
         if not label_to_delete:
             LOGGER.error("Please specify the label to delete, e.g., 'reid delete label=Nabi'")
             return
-            
-        extractor = build_extractor(cfg)
-        count = extractor.store.delete_label(label_to_delete)
+
+        count = EmbeddingStore(cfg.db_path).delete_label(label_to_delete)
         LOGGER.info(f"Deleted {count} embedding(s) for label: {label_to_delete}")
         return
 

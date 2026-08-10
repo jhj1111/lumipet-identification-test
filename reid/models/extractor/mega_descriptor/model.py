@@ -23,7 +23,6 @@ class MegaDesExtractorModel(ExtractorModel):
         
         super().__init__(model_path=m_path, model_name=m_name)
         self.embedding_size = 1536  # Default for raw Swin-L backbone
-        self._load_model(self.model_path)
 
     def _load_combined_weights(self, combined_model: nn.Module, weights_path: str) -> bool:
         """
