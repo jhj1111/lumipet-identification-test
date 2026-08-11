@@ -19,6 +19,6 @@ def build_extractor(cfg=None):
 def build_matcher(cfg=None):
     cfg = cfg or get_config()
     if cfg.matcher_type == "faiss":
-        return FaissMatcher(threshold=cfg.threshold)
+        return FaissMatcher(threshold=cfg.threshold, cfg=cfg)
     else:
         return KnnMatcher(k=cfg.k, threshold=cfg.threshold)
