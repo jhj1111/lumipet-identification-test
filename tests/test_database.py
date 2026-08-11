@@ -125,16 +125,16 @@ def test_cli_commands_integration():
     try:
         # 1. Test "list" mode
         test_args = ["reid", "list", f"db_path={temp_db_path}"]
-        with patch.object(sys, "argv", test_args), patch("builtins.print") as mock_print:
+        with patch.object(sys, "argv", test_args), patch("reid.utils.logger.LOGGER.info") as mock_logger:
             main()
-            printed = "".join([call[0][0] for call in mock_print.call_args_list if call[0]])
+            printed = "".join([str(call[0][0]) for call in mock_logger.call_args_list if call[0]])
             assert "Registered Cats Summary" in printed
-            
+
         # 2. Test "delete" mode
         test_args_delete = ["reid", "delete", "label=Cheesecake", f"db_path={temp_db_path}"]
-        with patch.object(sys, "argv", test_args_delete), patch("builtins.print") as mock_print:
+        with patch.object(sys, "argv", test_args_delete), patch("reid.utils.logger.LOGGER.info") as mock_logger:
             main()
-            printed = "".join([call[0][0] for call in mock_print.call_args_list if call[0]])
+            printed = "".join([str(call[0][0]) for call in mock_logger.call_args_list if call[0]])
             assert "Deleted" in printed
             
     finally:
