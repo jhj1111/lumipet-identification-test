@@ -10,18 +10,23 @@ from reid.utils import get_cfg_path
 @dataclass
 class Config:
     # Model Paths
-    detector_weights: str = "weights/yolov8n.pt"
-    extractor_weights: str = "weights/best_projection.pth"
+    detector_weights: str = "weights/yolo26n.pt"
+    extractor_weights: str = "weights/wildlife.pth"
     
     # Model Settings
     model_name: str = "hf-hub:BVRA/MegaDescriptor-L-384"
-    extractor_type: str = "mega_descriptor"  # "mega_descriptor" or "wildlife"
+    extractor_type: str = "wildlife"  # "mega_descriptor" or "wildlife"
     imgsz: int = 384
     conf: float = 0.25
     iou: float = 0.45
     
     # Re-ID Settings
     matcher_type: str = "faiss"  # "faiss" or "knn"
+    matcher_index_type: str = "flat"  # "flat", "ivfflat", or "hnsw"
+    faiss_nlist: int = 32
+    faiss_nprobe: int = 4
+    faiss_hnsw_m: int = 32
+    faiss_min_ivf_vectors: int = 100
     threshold: float = 0.7
     k: int = 5
     use_weighted_mean: bool = True
@@ -35,6 +40,7 @@ class Config:
     # Model Acceleration Settings
     use_onnx: bool = False
     use_tensorrt: bool = False
+    yolo_fp16: bool = False
     onnx_detector_path: str = "weights/yolo26n.onnx"
     onnx_extractor_path: str = "weights/wildlife.onnx"
     engine_detector_path: str = "weights/yolo26n.engine"
@@ -44,7 +50,7 @@ class Config:
     threshold_candidate: float = 0.70
     threshold_lock: float = 0.85
     threshold_hysteresis: float = 0.55
-    candidate_interval: int = 10
+    candidate_interval: int = 20
     lock_interval: int = 60
     unknown_interval: int = 10
     
@@ -54,25 +60,26 @@ class Config:
     blur_threshold: float = 10.0
 
     # Train, Val Settings
-    batch_size: int = 16
+    batch_size: int = 8
     test_size: float = 0.2
     epochs: int = 5
-    lr: float = 0.001
+    lr: float = 0.00005
     optimizer: str = "AdamW"
     arcface_margin: float = 0.5
     arcface_scale: float = 64.0
 
     # DB Paths
     db_path: str = "embeddings/db.npz"
-    dataset_path: str = "datasets/heellostreetcat-individuals"
+    dataset_path: str = "datasets/"
     
     # Run Settings
     device: str = "cuda" # or "cpu"
     save: bool = False
+    save_path: Optional[str] = None
     show: bool = True
-    dev: bool = True
+    dev: bool = False
     track: bool = True
-    tracker: str = "cfg/trackers/bytetrack.yaml"
+    tracker: str = "cfg/trackers/fasttrack.yaml"
     fp16: bool = True
     verbose: Union[bool, str] = "INFO"
     log_file: Optional[str] = None

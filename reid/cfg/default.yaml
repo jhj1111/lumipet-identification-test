@@ -12,6 +12,11 @@ conf: 0.25
 
 # Re-ID Settings
 matcher_type: "faiss"  # "faiss" or "knn"
+matcher_index_type: "flat"  # "flat", "ivfflat", or "hnsw"
+faiss_nlist: 32
+faiss_nprobe: 4
+faiss_hnsw_m: 32
+faiss_min_ivf_vectors: 100
 threshold: 0.7
 k: 5
 use_weighted_mean: True
@@ -25,6 +30,7 @@ alignment_method: "moments"
 # Model Acceleration
 use_onnx: False
 use_tensorrt: False
+yolo_fp16: False
 onnx_detector_path: "weights/yolo26n.onnx"
 onnx_extractor_path: "weights/wildlife.onnx"
 engine_detector_path: "weights/yolo26n.engine"
