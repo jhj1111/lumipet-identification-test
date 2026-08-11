@@ -12,16 +12,16 @@ def test_config_properties():
     assert hasattr(config, "track")
     assert hasattr(config, "tracker")
     assert hasattr(config, "fp16")
-    assert config.dev is True
+    assert config.dev is False
     assert config.track is True
-    assert config.tracker == "cfg/trackers/bytetrack.yaml"
+    assert config.tracker == "cfg/trackers/fasttrack.yaml"
     assert config.fp16 is True
     
     # Assert Re-ID specific thresholds and intervals
     assert config.threshold_candidate == 0.70
     assert config.threshold_lock == 0.85
     assert config.threshold_hysteresis == 0.55
-    assert config.candidate_interval == 10
+    assert config.candidate_interval == 20
     assert config.lock_interval == 60
     
     # Assert quality filters
@@ -74,6 +74,8 @@ def test_yolo_predictor_tracking():
     cfg.tracker = "bytetrack.yaml"
     cfg.conf = 0.25
     cfg.iou = 0.7
+    cfg.yolo_fp16 = False
+    cfg.fp16 = False
     
     predictor = YoloPredictor(cfg)
     mock_model = MagicMock()
@@ -82,10 +84,7 @@ def test_yolo_predictor_tracking():
     mock_box.xyxy = [MagicMock(cpu=MagicMock(return_value=MagicMock(numpy=MagicMock(return_value=[1.0, 2.0, 3.0, 4.0]))))]
     mock_box.conf = [0.9]
     mock_box.cls = np.array([15])
-    # Mock box.id to simulate track ID
-    mock_id = MagicMock()
-    mock_id.__getitem__ = MagicMock(return_value=MagicMock(item=MagicMock(return_value=42)))
-    mock_box.id = mock_id
+    mock_box.id = np.array([42])
     
     mock_result = MagicMock()
     mock_result.orig_img = dummy_img_frame
@@ -108,6 +107,7 @@ def test_yolo_predictor_tracking():
         persist=True,
         tracker=expected_tracker,
         device=predictor.device,
+        half=False,
         verbose=False
     )
     assert len(results.boxes) == 1
@@ -139,6 +139,7 @@ def test_yolo_predictor_tracking():
         conf=0.25,
         iou=0.7,
         device=predictor_no_track.device,
+        half=False,
         verbose=False
     )
     assert len(results_no_track.boxes) == 1

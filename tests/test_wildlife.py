@@ -33,17 +33,28 @@ def test_wildlife_flow():
     
     # 3. Train check
     print("Testing 1 epoch training with ArcFaceLoss...")
+    for cat_name in ["cat1", "cat2"]:
+        dummy_dir = os.path.join(cfg.dataset_path, cat_name)
+        os.makedirs(dummy_dir, exist_ok=True)
+        for i in range(4):
+            dummy_img_path = os.path.join(dummy_dir, f"img_{i}.jpg")
+            if not os.path.exists(dummy_img_path):
+                import cv2
+                cv2.imwrite(dummy_img_path, np.zeros((100, 100, 3), dtype=np.uint8))
+
     trainer = model._get_trainer()
     assert isinstance(trainer, WildlifeExtractorTrainer)
     trainer.train()
     assert os.path.exists(cfg.extractor_weights)
     print("Success! Checkpoint saved.")
-    
+
     # Clean up test outputs
     if os.path.exists(cfg.extractor_weights):
         os.remove(cfg.extractor_weights)
     if os.path.exists(cfg.db_path):
         os.remove(cfg.db_path)
+    if os.path.exists("datasets/mini_dataset"):
+        shutil.rmtree("datasets/mini_dataset")
     db_db_path = cfg.db_path.replace(".npz", ".db")
     if os.path.exists(db_db_path):
         os.remove(db_db_path)
