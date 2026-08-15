@@ -97,11 +97,27 @@ def test_extractor_model_batch_registration():
             nabi_dir = os.path.join(src_dir, "Nabi")
             os.makedirs(nabi_dir)
             
-            # Write 3 dummy image files
+            # Write 3 valid test images
+            import cv2
             for i in range(3):
-                with open(os.path.join(nabi_dir, f"img_{i}.jpg"), "wb") as f:
-                    f.write(f"fake_data_{i}".encode())
+                np.random.seed(i)
+                img = np.random.randint(0, 255, (128, 128, 3), dtype=np.uint8)
+                cv2.imwrite(os.path.join(nabi_dir, f"img_{i}.jpg"), img)
                     
+            # Setup dummy detector to bypass actual YOLO load
+            class DummyBox:
+                def __init__(self):
+                    self.xyxy = [10, 10, 118, 118]
+                    self.conf = 0.95
+                def crop(self, im): return im[10:118, 10:118]
+            class DummyRes:
+                def __init__(self, im):
+                    self.orig_img = im
+                    self.boxes = [DummyBox()]
+            class DummyDet:
+                def predict(self, im): return DummyRes(im)
+                
+            model.detector = DummyDet()
             model.register(src_dir, label="Unknown")
             
         # Verify 3 embeddings were added to DB

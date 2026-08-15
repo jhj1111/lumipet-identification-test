@@ -192,9 +192,9 @@ class Config:
 
 _config = None
 
-def get_config(yaml_path: Union[str, Path, None] = None, args: Optional[List[str]] = None) -> Config:
+def get_config(yaml_path: Union[str, Path, None] = None, args: Optional[List[str]] = None, reload: bool = False) -> Config:
     global _config
     yaml_path = get_cfg_path(yaml_path)
-    if _config is None:
+    if _config is None or reload or args is not None:
         _config = Config.load(yaml_path=yaml_path, args=args)
     return _config

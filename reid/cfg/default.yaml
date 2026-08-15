@@ -46,6 +46,11 @@ min_bbox_width: 32
 min_bbox_height: 32
 blur_threshold: 10.0
 
+# Registration Quality Settings (Strict Gate)
+reg_blur_threshold: 30.0
+reg_min_crop_size: 64
+reg_min_det_conf: 0.60
+
 # DB Paths
 db_path: "embeddings/db.npz"
 #dataset_path: "datasets/"

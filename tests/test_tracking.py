@@ -107,7 +107,7 @@ def test_yolo_predictor_tracking():
         persist=True,
         tracker=expected_tracker,
         device=predictor.device,
-        half=False,
+        quantize='fp32',
         verbose=False
     )
     assert len(results.boxes) == 1
@@ -139,7 +139,7 @@ def test_yolo_predictor_tracking():
         conf=0.25,
         iou=0.7,
         device=predictor_no_track.device,
-        half=False,
+        half='fp32',
         verbose=False
     )
     assert len(results_no_track.boxes) == 1
