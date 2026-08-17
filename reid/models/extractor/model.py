@@ -329,22 +329,21 @@ class ExtractorModel(BaseModel):
         self, label_reports: Dict[str, SuitabilityReport], total_passed: int, total_rejected: int, total_fallback: int
     ) -> None:
         """Print structured registration summary table to console."""
-        LOGGER.info(
-            f"\n========================================================================================================================\n"
-            f"[Lumipet Re-ID Registration Summary] Total Passed: {total_passed}, Rejected: {total_rejected} (Fallback Rescued: {total_fallback})\n"
-            f"------------------------------------------------------------------------------------------------------------------------\n"
-            f"{'Label':<12} {'Count':<8} {'Quality(0-30)':<15} {'Detect(0-20)':<14} {'Consistency(0-25)':<19} {'Diversity(0-25)':<17} {'Total Score':<13} {'Status'}\n"
-            f"------------------------------------------------------------------------------------------------------------------------"
-        )
+        summary_log = f"""\
+            \n========================================================================================================================\
+            \n[Lumipet Re-ID Registration Summary] Total Passed: {total_passed}, Rejected: {total_rejected} (Fallback Rescued: {total_fallback})\
+            \n------------------------------------------------------------------------------------------------------------------------\
+            \n{'Label':<12} {'Count':<8} {'Quality(0-30)':<15} {'Detect(0-20)':<14} {'Consistency(0-25)':<19} {'Diversity(0-25)':<17} {'Total Score':<13} {'Status'}\
+            \n------------------------------------------------------------------------------------------------------------------------\n"""
+
         for lbl, rep in label_reports.items():
             status_str = f"[{rep.status_level.value}]"
             pruned_info = f" ({rep.pruned_count} Pruned)" if rep.pruned_count > 0 else ""
             c_str = f"{rep.consistency_score:.1f}{pruned_info}"
-            LOGGER.info(
-                f"{lbl:<12} {rep.sample_count:<8} {rep.quality_score_weighted:<15.1f} {rep.detect_score:<14.1f} "
-                f"{c_str:<19} {rep.diversity_score:<17.1f} {rep.total_score:<13.1f} {status_str}"
-            )
-        LOGGER.info("========================================================================================================================\n")
+            summary_log += f"{lbl:<12} {rep.sample_count:<8} {rep.quality_score_weighted:<15.1f} {rep.detect_score:<14.1f} "
+            summary_log += f"{c_str:<19} {rep.diversity_score:<17.1f} {rep.total_score:<13.1f} {status_str}\n"
+        summary_log += "========================================================================================================================"
+        LOGGER.info(summary_log)
 
     def save_db(self) -> None:
         """Deprecated: SQLite auto-saves."""
