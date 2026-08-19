@@ -1,17 +1,21 @@
 from abc import abstractmethod
-from typing import Any, Optional, List, Tuple
+from typing import Any, Optional, List, Tuple, Dict
 import os
-from tqdm import tqdm
+import cv2
+import numpy as np
 
 from reid.engine.model import BaseModel
 from reid.engine.trainer import BaseTrainer
 from reid.models.extractor.embedding import EmbeddingStore
 from reid.models.extractor.predict import ExtractorPredictor
+from reid.core.quality import RegistrationQualityInspector, SuitabilityReport, StatusLevel, QualityMetrics
+from reid.utils.logger import LOGGER
 
 
 class ExtractorModel(BaseModel):
     """
-    Feature Extractor Model wrapper.
+    Feature Extractor Model wrapper with Strict Registration Quality Control,
+    Adaptive Fallback, and Suitability Scoring.
     """
     def __init__(
             self,
@@ -30,6 +34,14 @@ class ExtractorModel(BaseModel):
         self.model_name = m_name
         self._load_model(self.model_path)
         self.store = EmbeddingStore(db_path)
+        self.detector = None
+        self.quality_inspector = RegistrationQualityInspector(
+            min_blur=getattr(self.cfg, "reg_blur_threshold", 30.0),
+            min_size=getattr(self.cfg, "reg_min_crop_size", 64),
+            min_conf=getattr(self.cfg, "reg_min_det_conf", 0.60),
+            adaptive_blur_size=getattr(self.cfg, "reg_adaptive_blur_size", 512),
+            adaptive_min_blur=getattr(self.cfg, "reg_adaptive_min_blur", 5.0)
+        )
 
     @abstractmethod
     def _load_model(self, model_path: str) -> None:
@@ -44,12 +56,17 @@ class ExtractorModel(BaseModel):
         predictor.setup_model(self.model)
         return predictor
 
+    def _ensure_detector(self):
+        """Lazy load YOLO detector if not provided."""
+        if self.detector is None:
+            from reid.container import build_detector
+            self.detector = build_detector(self.cfg)
+
     def export(self, output_path: Optional[str] = None) -> str:
         """Export the extractor model to ONNX format."""
         if self.predictor is None:
             self.predictor = self._get_predictor()
         return self.predictor.export(output_path)
-
 
     @abstractmethod
     def _get_trainer(self) -> BaseTrainer:
@@ -61,20 +78,83 @@ class ExtractorModel(BaseModel):
         """Return the validation wrapper."""
         pass
 
-    def register(self, source: str, label: str, verbose: Optional[bool] = None) -> None:
-        """Extract features and save to embedding store using batch prediction and hash deduplication."""
-        from reid.utils import calculate_md5
-        from tqdm import tqdm
-        
+    # -------------------------------------------------------------------------
+    # Public Registration APIs
+    # -------------------------------------------------------------------------
+
+    def register(self, source: str, label: str = "", verbose: Optional[bool] = None) -> None:
+        """
+        Extract features and save to embedding store with Strict Quality Filtering,
+        Tier-2 Fallback for solid coats, and automatic suitability profile generation.
+        """
         if not os.path.exists(source):
-            print(f"Error: Register source {source} does not exist.")
+            LOGGER.error(f"Register source '{source}' does not exist.")
             return
 
-        image_files = [] # list of (filepath, label)
-        
+        image_files = self._collect_image_files(source, label)
+        if not image_files:
+            LOGGER.warning(f"No image files found in '{source}'.")
+            return
+
+        valid_registrations, dup_count = self._filter_duplicate_hashes(image_files)
+        if dup_count > 0:
+            LOGGER.info(f"Skipped {dup_count} duplicate image(s) via MD5 hash.")
+
+        if not valid_registrations:
+            LOGGER.info("No new unique images to register.")
+            return
+
+        LOGGER.info(f"Registering {len(valid_registrations)} new unique image(s) with Strict Quality Gate...")
+        self.register_batch_images(valid_registrations)
+
+    def register_batch_images(self, image_data: List[Tuple[str, str, str]]) -> None:
+        """
+        Crop via YOLO detector, filter with Strict & Adaptive Gate (with Top-K fallback),
+        extract embeddings, save to SQLite, and evaluate suitability profiles.
+        """
+        from tqdm import tqdm
+
+        self._ensure_detector()
+        predictor = self._get_predictor()
+        batch_size = getattr(self.cfg, "batch_size", 16)
+
+        # Group images by label
+        by_label: Dict[str, List[Tuple[str, str]]] = {}
+        for img_path, img_label, img_hash in image_data:
+            by_label.setdefault(img_label, []).append((img_path, img_hash))
+
+        total_passed = 0
+        total_rejected = 0
+        total_fallback = 0
+        label_reports: Dict[str, SuitabilityReport] = {}
+
+        for label, items in tqdm(by_label.items()):
+            valid_items, rejected_count, fallback_count = self._detect_and_filter_crops(items, label)
+            total_passed += len(valid_items)
+            total_rejected += rejected_count
+            total_fallback += fallback_count
+
+            if not valid_items:
+                LOGGER.error(f"All images for label '{label}' were rejected by Strict Quality Gate. Nothing registered.")
+                continue
+
+            self._extract_and_store_embeddings(valid_items, label, predictor, batch_size)
+            report = self._evaluate_and_save_profile(label)
+            if report:
+                label_reports[label] = report
+
+        self._print_registration_summary(label_reports, total_passed, total_rejected, total_fallback)
+
+    # -------------------------------------------------------------------------
+    # Modular Internal Helpers for Clean Architecture & Readability
+    # -------------------------------------------------------------------------
+
+    def _collect_image_files(self, source: str, label: str) -> List[Tuple[str, str]]:
+        """Collect all image paths and associated labels from directory or file."""
+        image_files = []
         if os.path.isdir(source):
-            print(f"Scanning directory for registration: {source}")
             labels = [d for d in os.listdir(source) if os.path.isdir(os.path.join(source, d))]
+            LOGGER.info(f"Scanning directory for registration: '{source}' (Found {len(labels)} label(s))")
             for s_label in labels:
                 label_dir = os.path.join(source, s_label)
                 for root, _, files in os.walk(label_dir):
@@ -83,55 +163,187 @@ class ExtractorModel(BaseModel):
                             image_files.append((os.path.join(root, f), s_label))
         else:
             image_files.append((source, label))
+        return image_files
 
-        # Check existing hashes in store to prevent duplicates
+    def _filter_duplicate_hashes(self, image_files: List[Tuple[str, str]]) -> Tuple[List[Tuple[str, str, str]], int]:
+        """Filter out images whose MD5 hash already exists in DB."""
+        from reid.utils import calculate_md5
         cursor = self.store.conn.cursor()
         cursor.execute("SELECT image_hash FROM embeddings")
         existing_hashes = {row[0] for row in cursor.fetchall() if row[0] is not None}
-        
-        # Calculate hashes and filter
+
         valid_registrations = []
+        dup_count = 0
         for img_path, img_label in image_files:
             try:
                 img_hash = calculate_md5(img_path)
                 if img_hash not in existing_hashes:
                     valid_registrations.append((img_path, img_label, img_hash))
+                else:
+                    dup_count += 1
             except Exception as e:
-                print(f"Error reading {img_path}: {e}")
+                LOGGER.error(f"Error reading {img_path}: {e}")
+        return valid_registrations, dup_count
 
-        if not valid_registrations:
-            print("No new unique images to register.")
-            return
-
-        print(f"Registering {len(valid_registrations)} new unique image(s) in batches...")
-        self.register_batch_images(valid_registrations)
-        print("Registration completed successfully.")
-
-    def register_batch_images(self, image_data: List[Tuple[str, str, str]]) -> None:
+    def _detect_and_filter_crops(
+        self, items: List[Tuple[str, str]], label: str
+    ) -> Tuple[List[Dict[str, Any]], int, int]:
         """
-        Extract features and save a list of (image_path, label, image_hash) in batches.
+        Detect cats with YOLO, filter with Strict & Adaptive Gate, and apply Tier-2 Fallback
+        if fewer than 3 images pass.
+        Returns: (valid_items, rejected_count, fallback_count)
         """
-        from tqdm import tqdm
-        batch_size = getattr(self.cfg, "batch_size", 16)
-        predictor = self._get_predictor()
-        
-        for idx in tqdm(range(0, len(image_data), batch_size)):
-            chunk = image_data[idx:idx + batch_size]
-            chunk_paths = [item[0] for item in chunk]
-            chunk_labels = [item[1] for item in chunk]
-            chunk_hashes = [item[2] for item in chunk]
-            
+        tier1_passed: List[Dict[str, Any]] = []
+        rejected_candidates: List[Dict[str, Any]] = []
+
+        for img_path, img_hash in items:
+            img_name = os.path.basename(img_path)
+            im = cv2.imread(img_path)
+            if im is None or im.size == 0:
+                LOGGER.warning(f"Failed to read image '{img_path}'. Skipping.")
+                continue
+
             try:
-                embeddings = predictor.predict_batch(chunk_paths)
-                self.store.add_batch(
-                    embeddings=embeddings,
-                    labels=chunk_labels,
-                    image_paths=chunk_paths,
-                    image_hashes=chunk_hashes,
-                    model_name=self.cfg.model_name
-                )
+                det_res = self.detector.predict(im)
+                boxes = det_res.boxes if hasattr(det_res, "boxes") else []
             except Exception as e:
-                print(f"Failed extracting batch {chunk_paths}: {e}")
+                LOGGER.error(f"Detection failed for '{img_path}': {e}")
+                boxes = []
+
+            if len(boxes) == 0:
+                LOGGER.warning(f"Strict Gate [{img_name}]: No cat detected. REJECTED.")
+                continue
+            elif len(boxes) > 1:
+                LOGGER.warning(f"Strict Gate [{img_name}]: Multiple cats detected ({len(boxes)}). REJECTED.")
+                continue
+
+            box = boxes[0]
+            crop = box.crop(det_res.orig_img)
+            conf = float(getattr(box, "conf", 1.0))
+
+            qm = self.quality_inspector.inspect_single_crop(crop, det_conf=conf, image_name=img_name)
+            item_record = {
+                "crop": crop,
+                "path": img_path,
+                "hash": img_hash,
+                "qm": qm,
+                "aspect_ratio": qm.aspect_ratio
+            }
+
+            if qm.is_valid:
+                tier1_passed.append(item_record)
+            else:
+                rejected_candidates.append(item_record)
+
+        # Tier 2 Fallback: If ALL images failed Tier 1 (0 passed), rescue best candidates up to 3
+        fallback_count = 0
+        if len(tier1_passed) == 0 and rejected_candidates:
+            # Sort rejected candidates by confidence * resolution
+            rejected_candidates.sort(
+                key=lambda x: (x["qm"].det_conf, min(x["qm"].crop_w, x["qm"].crop_h)),
+                reverse=True
+            )
+            min_target_samples = min(3, len(rejected_candidates))
+            rescued = rejected_candidates[:min_target_samples]
+            for r in rescued:
+                r["qm"].is_valid = True
+                tier1_passed.append(r)
+                fallback_count += 1
+                LOGGER.warning(
+                    f"Tier-2 Fallback [{os.path.basename(r['path'])}]: Rescued candidate for '{label}' "
+                    f"(Conf={r['qm'].det_conf:.2f}, Size={r['qm'].crop_w}x{r['qm'].crop_h})."
+                )
+
+        rejected_count = len(items) - len(tier1_passed)
+        return tier1_passed, rejected_count, fallback_count
+
+    def _extract_and_store_embeddings(
+        self, valid_items: List[Dict[str, Any]], label: str, predictor: ExtractorPredictor, batch_size: int
+    ) -> None:
+        """Run batch inference on crops and insert embeddings with quality metadata into SQLite."""
+        valid_crops = [it["crop"] for it in valid_items]
+        valid_paths = [it["path"] for it in valid_items]
+        valid_hashes = [it["hash"] for it in valid_items]
+        valid_metas = [{
+            "blur_score": it["qm"].blur_score,
+            "crop_w": it["qm"].crop_w,
+            "crop_h": it["qm"].crop_h,
+            "aspect_ratio": it["qm"].aspect_ratio,
+            "det_conf": it["qm"].det_conf,
+            "quality_score": it["qm"].quality_score
+        } for it in valid_items]
+
+        extracted_embeddings = []
+        for idx in range(0, len(valid_crops), batch_size):
+            chunk_crops = valid_crops[idx:idx + batch_size]
+            chunk_embs = predictor.predict_batch(chunk_crops)
+            extracted_embeddings.append(chunk_embs)
+
+        all_embeddings = np.vstack(extracted_embeddings) if extracted_embeddings else np.empty((0, 0))
+
+        self.store.add_batch(
+            embeddings=all_embeddings,
+            labels=[label] * len(valid_paths),
+            image_paths=valid_paths,
+            image_hashes=valid_hashes,
+            model_name=self.cfg.model_name,
+            quality_metas=valid_metas
+        )
+
+    def _evaluate_and_save_profile(self, label: str) -> Optional[SuitabilityReport]:
+        """Query all stored embeddings for label and evaluate/save identity profile."""
+        cursor = self.store.conn.cursor()
+        cursor.execute(
+            "SELECT embedding, aspect_ratio, blur_score, crop_w, crop_h, det_conf, quality_score "
+            "FROM embeddings WHERE label = ? AND model_name = ?",
+            (label, self.cfg.model_name)
+        )
+        rows = cursor.fetchall()
+        if not rows:
+            return None
+
+        lbl_embs = np.vstack([np.frombuffer(r[0], dtype=np.float32) for r in rows])
+        lbl_ratios = [r[1] if r[1] is not None else 1.0 for r in rows]
+        lbl_qualities = [
+            QualityMetrics(
+                blur_score=r[2] or 0.0,
+                crop_w=r[3] or 0,
+                crop_h=r[4] or 0,
+                aspect_ratio=r[1] or 1.0,
+                det_conf=r[5] or 1.0,
+                is_valid=True,
+                quality_score=r[6] or 0.0
+            ) for r in rows
+        ]
+
+        report = self.quality_inspector.evaluate_identity(
+            embeddings=lbl_embs,
+            aspect_ratios=lbl_ratios,
+            qualities=lbl_qualities,
+            label=label
+        )
+        self.store.save_identity_profile(report)
+        return report
+
+    def _print_registration_summary(
+        self, label_reports: Dict[str, SuitabilityReport], total_passed: int, total_rejected: int, total_fallback: int
+    ) -> None:
+        """Print structured registration summary table to console."""
+        summary_log = f"""\
+            \n========================================================================================================================\
+            \n[Lumipet Re-ID Registration Summary] Total Passed: {total_passed}, Rejected: {total_rejected} (Fallback Rescued: {total_fallback})\
+            \n------------------------------------------------------------------------------------------------------------------------\
+            \n{'Label':<12} {'Count':<8} {'Quality(0-30)':<15} {'Detect(0-20)':<14} {'Consistency(0-25)':<19} {'Diversity(0-25)':<17} {'Total Score':<13} {'Status'}\
+            \n------------------------------------------------------------------------------------------------------------------------\n"""
+
+        for lbl, rep in label_reports.items():
+            status_str = f"[{rep.status_level.value}]"
+            pruned_info = f" ({rep.pruned_count} Pruned)" if rep.pruned_count > 0 else ""
+            c_str = f"{rep.consistency_score:.1f}{pruned_info}"
+            summary_log += f"{lbl:<12} {rep.sample_count:<8} {rep.quality_score_weighted:<15.1f} {rep.detect_score:<14.1f} "
+            summary_log += f"{c_str:<19} {rep.diversity_score:<17.1f} {rep.total_score:<13.1f} {status_str}\n"
+        summary_log += "========================================================================================================================"
+        LOGGER.info(summary_log)
 
     def save_db(self) -> None:
         """Deprecated: SQLite auto-saves."""
