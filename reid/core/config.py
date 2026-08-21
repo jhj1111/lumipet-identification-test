@@ -91,7 +91,16 @@ class Config:
     source: Union[str, int] = "0"
     label: str = "Unknown"
     skip_detector: bool = False
-    
+
+    def __repr__(self) -> str:
+        lines = [f"{self.__class__.__name__}("]
+
+        for key, value in vars(self).items():
+            lines.append(f"    {key}={value!r},")
+
+        lines.append(")")
+        return "\n".join(lines)
+
     def __post_init__(self) -> None:
         pass
 
