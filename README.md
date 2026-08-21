@@ -7,7 +7,7 @@ Hello Street Cat 프로젝트의 고양이 개체 식별(Re-Identification) 프�
 ## 1. 주요 목표 (Project Goals)
 
 - **정밀한 개체 식별 정확도 (High Accuracy)**:
-  - 고양이 얼굴 및 바디 영역에 특화된 `BVRA/MegaDescriptor`(Swin-L) 및 `Wildlife-Tools` 등의 동물 전용 Foundation Model을 연동하여 미세한 자세, 조명, 각도 변화에도 강건한 고양이 매칭 정확도를 보장합니다.
+  - 고양이 얼굴 및 바디 영역에 특화된 `BVRA/MegaDescriptor`(Swin-L) 동물 전용 Foundation Model을 연동하여 미세한 자세, 조명, 각도 변화에도 강건한 고양이 매칭 정확도를 보장합니다.
 - **실시간 스트리밍 추론 (Real-time Efficiency)**:
   - 무거운 특징 추출 모델의 연산 병목을 극대화하여 해결하기 위해, 탐지(YOLOv8) 및 추적(ByteTrack) 연산을 기반으로 한 **상태 제어형 스마트 캐싱 시스템**을 도입하여 높은 FPS 성능을 제공합니다.
 - **높은 모듈성 및 유연성 (Extensibility & Clean Architecture)**:
@@ -31,7 +31,7 @@ flowchart TD
     E -- 통과 성공 --> G{TrackState: should_match 검증?}
     
     G -- 아니오 (캐시 유지 상태) --> H[기존 매칭 결과 & 누적 Mean Embedding 즉시 반환]
-    G -- 예 (캐시 만료 / Unknown 상태) --> I[특징 추출기: MegaDescriptor / Wildlife]
+    G -- 예 (캐시 만료 / Unknown 상태) --> I[특징 추출기: MegaDescriptor]
     
     I --> J[신규 임베딩 및 유사도 기반 누적 Mean Embedding 연산]
     J --> K[FAISS / KNN 코사인 유사도 DB 검색]
@@ -68,7 +68,7 @@ reid/
 │   ├── trainer.py        # 프로젝션 레이어 학습 루프 관리 BaseTrainer
 │   └── validator.py      # 정확도 지표 검증 관리 BaseValidator
 ├── models/
-│   ├── extractor/        # Wildlife / MegaDescriptor 임베딩 추출 모델 어댑터
+│   ├── extractor/        # MegaDescriptor 임베딩 추출 모델 어댑터
 │   ├── matcher/          # FAISS / KNN 코사인 유사도 매칭 알고리즘
 │   ├── yolo/             # YOLOv8 탐지기 및 ByteTrack 추적 인터페이스
 │   └── reid/             # 파이프라인 통합 ReIdModel 및 ReIdPredictor
@@ -84,7 +84,7 @@ reid/
 
 ### 설계 특징
 - **추상화 기반 상속 구조 (Template Method & Strategy)**: 모든 Predictor와 Model은 [BasePredictor](file:///home/jhj/project_ws/lumipet_ws/re-id_test/reid/engine/predictor.py)와 [BaseModel](file:///home/jhj/project_ws/lumipet_ws/re-id_test/reid/engine/model.py)을 상속받아 통일된 데이터 흐름 인터페이스를 준수합니다. 이를 통해 새로운 검출 알고리즘이나 하드웨어 연동 시 유연한 확장이 가능합니다.
-- **컨테이너화 설계 (`reid/container.py`)**: 의존성 주입 패턴(Dependency Injection)을 따라 구체적인 객체(Faiss vs KNN, MegaDescriptor vs Wildlife) 생성을 중앙 빌더 함수에 위임하여 부품 교체 방식을 보장합니다.
+- **컨테이너화 설계 (`reid/container.py`)**: 의존성 주입 패턴(Dependency Injection)을 따라 구체적인 객체(Faiss vs KNN, 검출기/추출기 백본) 생성을 중앙 빌더 함수에 위임하여 부품 교체 방식을 보장합니다.
 - **분권형 트랙 상태 관리**: 각 고양이의 실시간 임베딩 이력 및 상태 머신 전이(Hysteresis)는 개별 [TrackState](file:///home/jhj/project_ws/lumipet_ws/re-id_test/reid/core/tracker.py)에 완전히 캡슐화되어 있어, 코드가 선언적이고 간결합니다.
 - **SQLite 기반 영구 저장 매체**: 기존 NumPy `.npz` 방식에서 **SQLite 데이터베이스** 구조로 마이그레이션하여 이미지 파일 MD5 해시 기반 중복 등록을 원천 차단하고, 대용량 데이터를 단일 트랜잭션으로 빠르게 처리하는 배치 등록(Batch Registration)을 지원합니다.
 
@@ -172,9 +172,9 @@ reid train source=./datasets/heellostreetcat-individuals epochs=10
 | **use_onnx** | `False` | ONNX Runtime 가속 백엔드 사용 여부 |
 | **use_tensorrt** | `False` | TensorRT 가속 백엔드 사용 여부 |
 | **detector_weights** | `"weights/yolo26n.pt"` | YOLOv8 검출기 모델 가중치 파일 경로 |
-| **extractor_weights** | `"weights/wildlife_tools_train_fine_07.pth"` | 특징 추출기 모델 가중치 파일 경로 |
+| **extractor_weights** | `"weights/mega_descriptor.pth"` | 특징 추출기 모델 가중치 파일 경로 |
 | **db_path** | `"embeddings/cream_heroes_fine_07.db"` | SQLite 데이터베이스 저장 경로 |
-| **extractor_type** | `"wildlife"` | 특징 추출기 모델 종류 (`wildlife` 또는 `mega_descriptor`) |
+| **extractor_type** | `"mega_descriptor"` | 백본 종류 라벨 (ONNX 메타데이터 기록용, 동작 분기 없음) |
 | **matcher_type** | `"faiss"` | 유사도 검색기 유형 (`faiss` 또는 `knn`) |
 | **threshold** | `0.2` | 매칭 수락 코사인 유사도 한계 임계치 |
 | **k** | `3` | FAISS KNN Top-K 매칭 이웃 개수 |
