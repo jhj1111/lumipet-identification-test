@@ -697,6 +697,12 @@ FodyWeavers.xsd
 
 # End of https://www.toptal.com/developers/gitignore/api/visualstudio,pycharm,python,opencv
 
+# marimo
+__marimo__
+
+# Claude Code local settings
+.claude/
+
 dev/
 datasets/*
 embeddings/*
