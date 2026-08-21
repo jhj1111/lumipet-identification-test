@@ -1,0 +1,135 @@
+from typing import Dict, Iterable, Optional, Tuple
+
+import numpy as np
+
+
+def _l2(emb: np.ndarray) -> np.ndarray:
+    """L2 정규화. 정규화된 벡터의 내적이 곧 코사인 유사도가 된다."""
+    emb = np.asarray(emb, dtype=np.float32)
+    if emb.ndim == 1:
+        emb = emb.reshape(1, -1)
+    norms = np.linalg.norm(emb, axis=1, keepdims=True)
+    return emb / np.maximum(norms, 1e-12)
+
+
+def leave_one_out_rank1(emb: np.ndarray, labels: Iterable) -> float:
+    """자기 자신을 제외한 최근접 이웃의 라벨이 일치하는 비율.
+
+    gallery/query 분할 없이 계산되므로 학습 중 closed-set 모니터링에 쓴다.
+    """
+    emb = _l2(emb)
+    labels = np.asarray(labels)
+    if len(labels) < 2:
+        return 0.0
+
+    sim = emb @ emb.T
+    np.fill_diagonal(sim, -np.inf)
+    nn = np.argmax(sim, axis=1)
+    return float(np.mean(labels[nn] == labels))
+
+
+def rank_k_accuracy(q_emb, q_labels, g_emb, g_labels,
+                    ks: Tuple[int, ...] = (1, 5)) -> Dict[int, float]:
+    """query 상위 k개 안에 정답 개체가 있는 비율."""
+    q, g = _l2(q_emb), _l2(g_emb)
+    q_labels, g_labels = np.asarray(q_labels), np.asarray(g_labels)
+    if len(q_labels) == 0 or len(g_labels) == 0:
+        return {k: 0.0 for k in ks}
+
+    ranked = g_labels[np.argsort(-(q @ g.T), axis=1)]
+    out = {}
+    for k in ks:
+        kk = min(k, ranked.shape[1])
+        out[k] = float(np.mean((ranked[:, :kk] == q_labels[:, None]).any(axis=1)))
+    return out
+
+
+def mean_average_precision(q_emb, q_labels, g_emb, g_labels) -> float:
+    """전체 순위를 반영하는 지표. Rank-1보다 분산이 작다."""
+    q, g = _l2(q_emb), _l2(g_emb)
+    q_labels, g_labels = np.asarray(q_labels), np.asarray(g_labels)
+    if len(q_labels) == 0 or len(g_labels) == 0:
+        return 0.0
+
+    ranked = g_labels[np.argsort(-(q @ g.T), axis=1)]
+    aps = []
+    for i in range(len(q_labels)):
+        rel = (ranked[i] == q_labels[i]).astype(np.float32)
+        n_rel = rel.sum()
+        if n_rel == 0:
+            continue
+        prec = np.cumsum(rel) / (np.arange(len(rel)) + 1)
+        aps.append(float((prec * rel).sum() / n_rel))
+    return float(np.mean(aps)) if aps else 0.0
+
+
+def similarity_stats(emb: np.ndarray, labels: Iterable) -> Dict[str, float]:
+    """intra/inter 클래스 코사인 유사도 분포.
+
+    core/quality.py 의 일관성 점수와 같은 축이므로, 학습 중에 등록 적합도를
+    미리 가늠하는 선행 지표가 된다.
+    """
+    emb = _l2(emb)
+    labels = np.asarray(labels)
+    n = len(labels)
+    if n < 2:
+        return {"intra_mean": 0.0, "inter_mean": 0.0, "separation": 0.0,
+                "intra_p10": 0.0, "inter_p90": 0.0, "n_intra": 0, "n_inter": 0}
+
+    sim = emb @ emb.T
+    iu = np.triu_indices(n, k=1)
+    same = labels[iu[0]] == labels[iu[1]]
+    vals = sim[iu]
+    intra, inter = vals[same], vals[~same]
+
+    intra_mean = float(intra.mean()) if len(intra) else 0.0
+    inter_mean = float(inter.mean()) if len(inter) else 0.0
+    return {
+        "intra_mean": intra_mean,
+        "inter_mean": inter_mean,
+        "separation": intra_mean - inter_mean,
+        "intra_p10": float(np.quantile(intra, 0.1)) if len(intra) else 0.0,
+        "inter_p90": float(np.quantile(inter, 0.9)) if len(inter) else 0.0,
+        "n_intra": int(len(intra)),
+        "n_inter": int(len(inter)),
+    }
+
+
+def genuine_impostor_scores(q_emb, q_labels, g_emb, g_labels,
+                            unknown_mask: Optional[np.ndarray] = None):
+    """genuine = 정답 개체와의 최대 유사도, impostor = 오답 개체 및 미등록 query의 최대 유사도.
+
+    갤러리에 없는 개체(unknown)를 impostor에 포함해야 실제 오인식률을 재게 된다.
+    """
+    q, g = _l2(q_emb), _l2(g_emb)
+    q_labels, g_labels = np.asarray(q_labels), np.asarray(g_labels)
+    sim = q @ g.T
+
+    if unknown_mask is None:
+        unknown_mask = np.zeros(len(q_labels), dtype=bool)
+    unknown_mask = np.asarray(unknown_mask, dtype=bool)
+
+    genuine, impostor = [], []
+    for i in range(len(q_labels)):
+        if unknown_mask[i]:
+            impostor.append(float(sim[i].max()))
+            continue
+        same = g_labels == q_labels[i]
+        if same.any():
+            genuine.append(float(sim[i][same].max()))
+        if (~same).any():
+            impostor.append(float(sim[i][~same].max()))
+
+    return np.asarray(genuine, dtype=np.float32), np.asarray(impostor, dtype=np.float32)
+
+
+def threshold_at_far(genuine: np.ndarray, impostor: np.ndarray,
+                     far: float = 0.01) -> Tuple[float, float]:
+    """목표 FAR을 만족하는 임계값과 그때의 TAR."""
+    genuine, impostor = np.asarray(genuine), np.asarray(impostor)
+    if len(impostor) == 0:
+        return 0.0, 1.0
+
+    thr = float(np.quantile(impostor, 1.0 - far))
+    tar = float(np.mean(genuine >= thr)) if len(genuine) else 0.0
+    return thr, tar
