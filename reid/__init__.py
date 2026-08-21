@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 MODELS = (
     "ReIdModel",
     "YoloModel",
-    "MegaDesExtractorModel", "WildlifeExtractorModel",
+    "MegaDesExtractorModel",
     "KnnMatcher", "FaissMatcher"
 )
 
@@ -19,7 +19,7 @@ __all__ = (
 
 if TYPE_CHECKING:
     # Enable hints for type checkers
-    from reid.models import ReIdModel, YoloModel, MegaDesExtractorModel, WildlifeExtractorModel
+    from reid.models import ReIdModel, YoloModel, MegaDesExtractorModel
 
 def __getattr__(name: str):
     """Lazy-import model classes on first access."""

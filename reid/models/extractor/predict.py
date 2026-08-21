@@ -210,7 +210,7 @@ class ExtractorPredictor(BasePredictor):
         metadata = {
             "imgsz": str(imgsz),
             "model_name": str(self.cfg.model_name),
-            "extractor_type": str(getattr(self.cfg, "extractor_type", "wildlife")),
+            "extractor_type": str(getattr(self.cfg, "extractor_type", "mega_descriptor")),
             "threshold": str(self.cfg.threshold)
         }
         
