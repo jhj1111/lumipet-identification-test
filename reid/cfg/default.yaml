@@ -67,7 +67,30 @@ verbose: "INFO" # Logging level: "INFO", "DEBUG", "WARNING", "ERROR", or boolean
 log_file: null  # Optional file path to save logs (e.g. "logs/reid.log")
 
 # Train, Val Settings
-batch_size: 8
+batch_size: 32
 test_size: 0.2
 lr: 0.00005
 epochs: 5
+weight_decay: 0.05
+arcface_margin: 0.35
+arcface_scale: 64.0
+accumulation_steps: 1
+grad_checkpointing: True
+amp: True
+amp_dtype: "bf16"      # "bf16" or "fp16"
+scheduler: "onecycle"  # "onecycle", "cosine", or "none"
+warmup_pct: 0.1
+patience: 5
+monitor: "openset_map"
+num_workers: 4
+resume: ""
+reset_head: False
+min_images_per_id: 4
+pk_k: 4
+augment: "medium"      # "none", "light", "medium", or "strong"
+openset_ratio: 0.1
+openset_known_ratio: 0.7
+far_targets: [0.01, 0.001]
+name: ""
+log_interval: 50
+run_root: "results/train"
