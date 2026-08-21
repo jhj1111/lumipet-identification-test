@@ -8,6 +8,8 @@ version = "1.0.0"
 description = "Lumipet Cat Re-ID System"
 readme = "README.md"
 requires-python = ">=3.10"
+
+# 추론 경로에 필요한 것 (predict / register / list / inspect / delete / migrate / export)
 dependencies = [
     "torch>=2.5",
     "torchvision>=0.20",
@@ -15,24 +17,32 @@ dependencies = [
     "ultralytics>=8.4",
     "timm",
     "faiss-cpu",
+    "scikit-learn",          # KnnMatcher 및 데이터 분할
     "pyyaml",
     "numpy",
     "opencv-python",
     "pillow",
-    "scikit-learn",
-    "pytorch-metric-learning",
+    "tqdm",
+
+    # ONNX 내보내기와 가속 런타임. GPU 빌드를 기본 포함한다.
+    # onnxruntime(CPU 빌드)와는 같은 모듈명을 제공해 공존할 수 없으므로 하나만 둔다.
+    # CUDA 미탑재 환경에서도 CPUExecutionProvider 로 동작한다.
     "onnx",
-    "onnxscript",
-    "wildlife-tools @ git+https://github.com/WildlifeDatasets/wildlife-tools.git"
+    "onnxscript",            # torch>=2.13 의 dynamo 기반 exporter 가 요구
+    "onnxruntime-gpu>=1.20", # 상한을 두지 않는다. 핀을 걸면 동작 중인 CUDA 조합을 되돌린다
 ]
 
 [project.optional-dependencies]
-cpu = [
-    "onnxruntime",
+# 학습 경로에만 필요한 것 (reid train)
+# wildlife-tools 는 git 의존성이라 설치가 무겁고 느리다. 추론만 하는 환경에서는 제외한다.
+train = [
+    "wildlife-tools @ git+https://github.com/WildlifeDatasets/wildlife-tools.git",
+    "pytorch-metric-learning",
 ]
 
-gpu = [
-    "onnxruntime-gpu<=1.20.1",
+# 테스트 실행용
+dev = [
+    "pytest>=8",
 ]
 
 [project.scripts]
@@ -41,3 +51,6 @@ reid = "reid.cli:main"
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["reid*"]
+
+[tool.pytest.ini_options]
+markers = ["slow: 모델을 내려받아 실제로 학습을 도는 통합 테스트"]
