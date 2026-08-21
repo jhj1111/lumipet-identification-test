@@ -2,11 +2,11 @@
 
 # Model Weights
 detector_weights: "weights/yolo26n.pt"
-extractor_weights: "weights/wildlife.pth"
+extractor_weights: "weights/mega_descriptor.pth"
 
 # Model Settings
 model_name: "hf-hub:BVRA/MegaDescriptor-L-384"
-extractor_type: "wildlife"  # "mega_descriptor" or "wildlife"
+extractor_type: "mega_descriptor"  # backbone label (metadata only)
 imgsz: 384
 conf: 0.25
 
@@ -32,9 +32,9 @@ use_onnx: False
 use_tensorrt: False
 yolo_fp16: False
 onnx_detector_path: "weights/yolo26n.onnx"
-onnx_extractor_path: "weights/wildlife.onnx"
+onnx_extractor_path: "weights/mega_descriptor.onnx"
 engine_detector_path: "weights/yolo26n.engine"
-engine_extractor_path: "weights/wildlife.engine"
+engine_extractor_path: "weights/mega_descriptor.engine"
 
 threshold_candidate: 0.70
 threshold_lock: 0.85

@@ -25,4 +25,11 @@ def test_config_load_default_yaml():
 def test_config_properties():
     cfg = Config(use_onnx=True, use_tensorrt=False)
     assert cfg.onnx_detector.endswith("weights/yolo26n.onnx")
-    assert cfg.onnx_extractor.endswith("weights/wildlife.onnx")
+    assert cfg.onnx_extractor.endswith("weights/mega_descriptor.onnx")
+
+
+def test_extractor_defaults_are_mega_descriptor():
+    cfg = Config()
+    assert cfg.extractor_type == "mega_descriptor"
+    assert cfg.extractor_weights == "weights/mega_descriptor.pth"
+    assert cfg.engine_extractor_path == "weights/mega_descriptor.engine"

@@ -11,11 +11,11 @@ from reid.utils import get_cfg_path
 class Config:
     # Model Paths
     detector_weights: str = "weights/yolo26n.pt"
-    extractor_weights: str = "weights/wildlife.pth"
+    extractor_weights: str = "weights/mega_descriptor.pth"
     
     # Model Settings
     model_name: str = "hf-hub:BVRA/MegaDescriptor-L-384"
-    extractor_type: str = "wildlife"  # "mega_descriptor" or "wildlife"
+    extractor_type: str = "mega_descriptor"  # backbone label (metadata only, no dispatch)
     imgsz: int = 384
     conf: float = 0.25
     iou: float = 0.45
@@ -42,9 +42,9 @@ class Config:
     use_tensorrt: bool = False
     yolo_fp16: bool = False
     onnx_detector_path: str = "weights/yolo26n.onnx"
-    onnx_extractor_path: str = "weights/wildlife.onnx"
+    onnx_extractor_path: str = "weights/mega_descriptor.onnx"
     engine_detector_path: str = "weights/yolo26n.engine"
-    engine_extractor_path: str = "weights/wildlife.engine"
+    engine_extractor_path: str = "weights/mega_descriptor.engine"
     
     # Tracking & Hysteresis Settings
     threshold_candidate: float = 0.70
