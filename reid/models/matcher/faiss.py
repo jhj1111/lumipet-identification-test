@@ -108,7 +108,7 @@ class FaissMatcher(BaseMatcher):
                 best_label = label
                 best_avg_sim = avg_sim
 
-        is_known = best_avg_sim >= self.threshold
+        is_known = best_avg_sim >= self.threshold_for(best_label)
         cat_id = best_label if is_known else "Unknown"
 
         return MatchResult(cat_id=cat_id, similarity=float(best_avg_sim), is_known=is_known)

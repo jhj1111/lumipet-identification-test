@@ -19,6 +19,8 @@ faiss_hnsw_m: 32
 faiss_min_ivf_vectors: 100
 threshold: 0.7
 k: 1
+# 개체별 매칭 임계값 = inter + ratio x (intra - inter). 개체 2마리로 잡은 잠정치.
+identity_threshold_ratio: 0.8
 use_weighted_mean: True
 
 # Preprocessing & Augmentations

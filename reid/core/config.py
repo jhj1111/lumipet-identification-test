@@ -29,6 +29,7 @@ class Config:
     faiss_min_ivf_vectors: int = 100
     threshold: float = 0.7
     k: int = 1
+    identity_threshold_ratio: float = 0.8
     use_weighted_mean: bool = True
     
     # Preprocessing Settings

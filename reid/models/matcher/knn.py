@@ -34,7 +34,8 @@ class KnnMatcher(BaseMatcher):
         best_dist = distances[0][0]
         similarity = 1.0 - best_dist # Cosine similarity = 1 - cosine distance
         
-        is_known = similarity >= self.threshold
-        cat_id = self.labels[best_idx] if is_known else "Unknown"
+        best_label = self.labels[best_idx]
+        is_known = similarity >= self.threshold_for(best_label)
+        cat_id = best_label if is_known else "Unknown"
         
         return MatchResult(cat_id=cat_id, similarity=float(similarity), is_known=is_known)
