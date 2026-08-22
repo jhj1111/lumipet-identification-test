@@ -4,6 +4,7 @@ from typing import List, Optional, Any, Dict, Tuple
 import cv2
 import numpy as np
 
+from reid.core import metrics
 from reid.core.filters import laplacian_variance
 from reid.utils.logger import LOGGER
 
@@ -146,7 +147,8 @@ class RegistrationQualityInspector:
         embeddings: np.ndarray,
         aspect_ratios: List[float],
         qualities: List[QualityMetrics],
-        label: str
+        label: str,
+        other_embeddings: Optional[np.ndarray] = None
     ) -> SuitabilityReport:
         """
         BBox 종횡비 + Medoid 결합형 Front Anchor 선정 및 스마트 이상치 격리(Outlier Pruning)를
@@ -198,22 +200,29 @@ class RegistrationQualityInspector:
             active_embeddings = embeddings[active_indices]
             active_aspect_ratios = [aspect_ratios[i] for i in active_indices]
 
-            # Pairwise cosine similarity matrix on active set
-            sim_matrix = np.dot(active_embeddings, active_embeddings.T)
-            triu_indices = np.triu_indices(len(active_indices), k=1)
-            pair_sims = sim_matrix[triu_indices]
-            mean_sim = float(np.mean(pair_sims)) if len(pair_sims) > 0 else 1.0
+            # 절대 유사도가 아니라 다른 개체 대비 분리도로 판정한다.
+            # 임계값 0.05 / 0.25 는 두 모델 스냅샷과 5개체로 잡은 잠정치이며,
+            # 등록 데이터가 쌓이면 재보정이 필요하다.
+            sep_stats = metrics.identity_separation(active_embeddings, other_embeddings)
+            mean_sim = sep_stats["intra_mean"]
+            separation = sep_stats["separation"]
 
             LOGGER.debug(
-                f"'{label}' Intra-class pairwise similarity mean (Active set: {len(active_indices)}): {mean_sim:.3f}"
+                f"'{label}' Separation (Active set: {len(active_indices)}): "
+                f"intra={mean_sim:.3f} inter={sep_stats['inter_mean']:.3f} sep={separation:.3f}"
             )
+            if other_embeddings is None or len(other_embeddings) == 0:
+                LOGGER.debug(f"'{label}': No other identities registered; separation is unanchored.")
 
-            if mean_sim < 0.50:
+            if separation < 0.05:
                 s_consistency = 0.0
-                LOGGER.warning(f"'{label}': Intra-class similarity is extremely low ({mean_sim:.2f} < 0.50). Possible wrong cat mixed in folder!")
-                recommendations.append("오라벨링 의심: 등록된 사진들 간의 유사도가 매우 낮습니다. 다른 고양이 사진 혼입 여부를 확인해 주세요.")
-            elif mean_sim < 0.65:
-                s_consistency = round(float((mean_sim - 0.50) / 0.15 * 15.0 + 10.0), 1)
+                LOGGER.warning(
+                    f"'{label}': Separation from other identities is extremely low "
+                    f"({separation:.2f} < 0.05). Possible wrong cat mixed in folder!"
+                )
+                recommendations.append("오라벨링 의심: 등록된 사진들이 다른 고양이와 잘 구분되지 않습니다. 다른 고양이 사진 혼입 여부를 확인해 주세요.")
+            elif separation < 0.25:
+                s_consistency = round(float((separation - 0.05) * 75.0 + 10.0), 1)
             else:
                 s_consistency = 25.0
 

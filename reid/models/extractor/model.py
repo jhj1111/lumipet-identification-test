@@ -317,11 +317,21 @@ class ExtractorModel(BaseModel):
             ) for r in rows
         ]
 
+        # 다른 개체의 임베딩을 함께 넘겨 "이 고양이가 나머지와 구분되는가"를 재게 한다.
+        cursor.execute(
+            "SELECT embedding FROM embeddings WHERE label != ? AND model_name = ?",
+            (label, self.cfg.model_name)
+        )
+        other_rows = cursor.fetchall()
+        other_embs = (np.vstack([np.frombuffer(r[0], dtype=np.float32) for r in other_rows])
+                      if other_rows else None)
+
         report = self.quality_inspector.evaluate_identity(
             embeddings=lbl_embs,
             aspect_ratios=lbl_ratios,
             qualities=lbl_qualities,
-            label=label
+            label=label,
+            other_embeddings=other_embs
         )
         self.store.save_identity_profile(report)
         return report

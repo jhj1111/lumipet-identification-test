@@ -95,6 +95,39 @@ def similarity_stats(emb: np.ndarray, labels: Iterable) -> Dict[str, float]:
     }
 
 
+def identity_separation(embeddings: np.ndarray,
+                        other_embeddings: Optional[np.ndarray] = None) -> Dict[str, float]:
+    """한 개체의 응집도를 다른 개체들과의 거리 대비로 잰다.
+
+    intra 절대값만 보면 모델이 바뀔 때 기준이 무너진다. ArcFace 는 절대 유사도가
+    아니라 각도 마진을 최적화하므로, 학습이 진행되면 inter 가 0 으로 밀리면서
+    intra 절대값도 함께 낮아질 수 있다. 등록 적합성에서 실제로 중요한 것은
+    "이 고양이의 사진들이 다른 고양이보다 서로 더 닮았는가"이다.
+
+    other_embeddings 가 없으면(첫 등록) inter 를 0 으로 두고 intra 를 그대로 쓴다.
+    """
+    emb = _l2(embeddings)
+    n = len(emb)
+
+    if n < 2:
+        intra_mean = 0.0
+    else:
+        sim = emb @ emb.T
+        iu = np.triu_indices(n, k=1)
+        intra_mean = float(sim[iu].mean())
+
+    if other_embeddings is None or len(other_embeddings) == 0:
+        inter_mean = 0.0
+    else:
+        inter_mean = float((emb @ _l2(other_embeddings).T).mean())
+
+    return {
+        "intra_mean": intra_mean,
+        "inter_mean": inter_mean,
+        "separation": intra_mean - inter_mean,
+    }
+
+
 def genuine_impostor_scores(q_emb, q_labels, g_emb, g_labels,
                             unknown_mask: Optional[np.ndarray] = None):
     """genuine = 정답 개체와의 최대 유사도, impostor = 오답 개체 및 미등록 query의 최대 유사도.
