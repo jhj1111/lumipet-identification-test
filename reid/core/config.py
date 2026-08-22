@@ -28,7 +28,7 @@ class Config:
     faiss_hnsw_m: int = 32
     faiss_min_ivf_vectors: int = 100
     threshold: float = 0.7
-    k: int = 5
+    k: int = 1
     use_weighted_mean: bool = True
     
     # Preprocessing Settings

@@ -79,7 +79,14 @@ class TrackState:
         return mean_emb
 
 class TrackStateManager:
-    """Manages states of all tracks and handles eviction strategies."""
+    """Manages states of all tracks and handles eviction strategies.
+
+    TODO(트랙 병합): 한 개체가 여러 트랙으로 쪼개지면 누적 임베딩 이력이 매번 버려진다.
+    lulu_03(고양이 1마리)에서 트래커 파라미터 조정 후에도 트랙 5개로 갈렸고, 최대 트랙의
+    프레임 점유율은 40%에 그쳤다. IoU 연관만으로는 가림·이탈 구간을 잇지 못한다.
+    여기서 관리하는 임베딩으로 끊긴 트랙을 사후 병합하는 방안을 별도 작업으로 다룬다.
+    측정 근거는 dev/notes/2026-08-22-similarity-diagnosis.md §9.
+    """
     def __init__(self, max_tracks: int = 1000):
         self.tracks: Dict[int, TrackState] = {}
         self.max_tracks = max_tracks

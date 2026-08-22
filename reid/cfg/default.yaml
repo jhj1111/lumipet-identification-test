@@ -18,7 +18,7 @@ faiss_nprobe: 4
 faiss_hnsw_m: 32
 faiss_min_ivf_vectors: 100
 threshold: 0.7
-k: 5
+k: 1
 use_weighted_mean: True
 
 # Preprocessing & Augmentations

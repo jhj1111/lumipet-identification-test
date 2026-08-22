@@ -431,7 +431,7 @@ def test_new_optimization_configs():
     cfg = Config()
     # Assert defaults
     assert hasattr(cfg, "k")
-    assert cfg.k == 5
+    assert cfg.k == 1
     assert cfg.use_weighted_mean is True
     assert cfg.use_multi_scale_crop is False
     assert cfg.multi_scale_factors == [0.85, 1.0, 1.15]
