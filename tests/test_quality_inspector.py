@@ -1,6 +1,7 @@
 import cv2
 import numpy as np
 import pytest
+from reid.core.filters import laplacian_variance
 from reid.core.quality import (
     QualityMetrics,
     SuitabilityReport,
@@ -49,13 +50,14 @@ def test_inspect_single_crop_adaptive_blur():
     
     np.random.seed(42)
     # Generate low-resolution noise then upscale with interpolation to get controlled blur
-    small = np.random.randint(70, 190, (80, 80, 3), dtype=np.uint8)
+    small = np.random.randint(70, 190, (40, 40, 3), dtype=np.uint8)
     large_crop = cv2.resize(small, (550, 550), interpolation=cv2.INTER_CUBIC)
-    
-    gray = cv2.cvtColor(large_crop, cv2.COLOR_BGR2GRAY)
-    blur_var = float(cv2.Laplacian(gray, cv2.CV_64F).var())
+
+    # 선명도는 추출기 입력 크기(384)로 정규화해 측정한다. 원본 해상도로 재면
+    # 큰 크롭일수록 값이 낮게 나와 임계값이 의미를 잃는다.
+    blur_var = laplacian_variance(large_crop, imgsz=384)
     assert 5.0 <= blur_var < 30.0
-    
+
     res = inspector.inspect_single_crop(large_crop, det_conf=0.92)
     assert res.is_valid is True
     assert res.blur_score == blur_var

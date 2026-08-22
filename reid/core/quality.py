@@ -4,6 +4,7 @@ from typing import List, Optional, Any, Dict, Tuple
 import cv2
 import numpy as np
 
+from reid.core.filters import laplacian_variance
 from reid.utils.logger import LOGGER
 
 
@@ -54,13 +55,15 @@ class RegistrationQualityInspector:
         min_size: int = 64,
         min_conf: float = 0.60,
         adaptive_blur_size: int = 512,
-        adaptive_min_blur: float = 5.0
+        adaptive_min_blur: float = 5.0,
+        blur_imgsz: int = 384
     ) -> None:
         self.min_blur = min_blur
         self.min_size = min_size
         self.min_conf = min_conf
         self.adaptive_blur_size = adaptive_blur_size
         self.adaptive_min_blur = adaptive_min_blur
+        self.blur_imgsz = blur_imgsz
 
         LOGGER.debug(
             f"Initialized RegistrationQualityInspector: min_blur={self.min_blur}, "
@@ -99,9 +102,9 @@ class RegistrationQualityInspector:
         if (w >= self.adaptive_blur_size or h >= self.adaptive_blur_size) and det_conf >= 0.85:
             effective_min_blur = self.adaptive_min_blur
 
-        # Blur check (Laplacian variance)
+        # Blur check. 추론 경로와 같은 함수를 써서 등록/추론 기준을 일치시킨다.
         gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
-        blur_var = float(cv2.Laplacian(gray, cv2.CV_64F).var())
+        blur_var = laplacian_variance(crop, imgsz=self.blur_imgsz)
         if blur_var < effective_min_blur:
             LOGGER.debug(
                 f"Crop inspection [{image_name}]: Motion blur detected "

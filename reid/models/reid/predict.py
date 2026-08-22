@@ -26,7 +26,8 @@ class ReIdPredictor(BasePredictor):
         self.quality_filter = ImageQualityFilter(
             min_w=getattr(self.cfg, "min_bbox_width", 32),
             min_h=getattr(self.cfg, "min_bbox_height", 32),
-            blur_th=getattr(self.cfg, "blur_threshold", 10.0)
+            blur_th=getattr(self.cfg, "blur_threshold", 10.0),
+            blur_imgsz=getattr(self.cfg, "imgsz", 384)
         )
         self.th_candidate = getattr(self.cfg, "threshold_candidate", 0.70)
         self.th_lock = getattr(self.cfg, "threshold_lock", 0.85)

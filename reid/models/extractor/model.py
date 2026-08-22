@@ -40,7 +40,8 @@ class ExtractorModel(BaseModel):
             min_size=getattr(self.cfg, "reg_min_crop_size", 64),
             min_conf=getattr(self.cfg, "reg_min_det_conf", 0.60),
             adaptive_blur_size=getattr(self.cfg, "reg_adaptive_blur_size", 512),
-            adaptive_min_blur=getattr(self.cfg, "reg_adaptive_min_blur", 5.0)
+            adaptive_min_blur=getattr(self.cfg, "reg_adaptive_min_blur", 5.0),
+            blur_imgsz=getattr(self.cfg, "imgsz", 384)
         )
 
     @abstractmethod
