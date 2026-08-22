@@ -99,7 +99,6 @@ class Config:
     save_path: Optional[str] = None
     show: bool = True
     dev: bool = False
-    track: bool = True
     tracker: str = "cfg/trackers/fasttrack.yaml"
     fp16: bool = True
     verbose: Union[bool, str] = "INFO"

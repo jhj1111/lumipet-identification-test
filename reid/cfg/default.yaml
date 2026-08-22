@@ -58,7 +58,6 @@ db_path: "embeddings/db.npz"
 # Device & Run Settings
 dev: False
 show: True
-track: True
 tracker: "cfg/trackers/fasttrack.yaml"
 device: "cuda"  # set to "cpu" if no GPU
 fp16: True

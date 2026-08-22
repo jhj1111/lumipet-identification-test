@@ -22,6 +22,7 @@ class BasePredictor(ABC):
         self.video_writer = None
         self.fps_ema = None
         self.loader: Optional[StreamLoader] = None
+        self.streaming = False
         self.profiler = PipelineProfiler(enabled=getattr(self.cfg, "dev", True))
 
     def setup_model(self, model: Any) -> None:
@@ -40,11 +41,11 @@ class BasePredictor(ABC):
                 # Exported models do not support .eval()
                 pass
 
-    def __call__(self, source: Any) -> Any:
+    def __call__(self, source: Any, streaming: Optional[bool] = None) -> Any:
         # self.loader = StreamLoader(source)
-        return self.predict(source)
+        return self.predict(source, streaming=streaming)
 
-    def predict(self, source: Union[str, Path, int], save_path: Optional[Union[str, Path]] = None, on_frame: Optional[Any] = None) -> Any:
+    def predict(self, source: Union[str, Path, int], save_path: Optional[Union[str, Path]] = None, on_frame: Optional[Any] = None, streaming: Optional[bool] = None) -> Any:
         """Perform predictions on single input or stream loader sources."""
         import os
 
@@ -74,6 +75,19 @@ class BasePredictor(ABC):
             source_str = str(source)
             if os.path.isfile(source_str) and source_str.lower().endswith(('.png', '.jpg', '.jpeg')):
                 is_image_file = True
+
+        # 추적 여부는 설정이 아니라 소스 종류로 정한다. 영상·웹캠만 추적하고,
+        # 단일 이미지와 픽셀 배열(등록·이미지 분석)은 순수 검출을 쓴다. 서로 무관한
+        # 사진들을 추적기에 태우면 칼만 평활화로 박스가 직전 사진 쪽으로 끌려간다.
+        #
+        # 다만 상위 파이프라인이 영상 프레임을 ndarray 로 내려보내는 경우가 있다
+        # (ReIdPredictor -> 검출기). 이때 하위 예측기가 자기 소스만 보면 영상인데도
+        # 매번 순수 검출로 떨어지므로, 명시적으로 받은 지시가 소스 추론을 이긴다.
+        if streaming is None:
+            streaming = isinstance(source, (str, Path, int)) and not is_image_file
+        self.streaming = streaming
+        # from reid.utils import LOGGER
+        # LOGGER.debug(f"{type(self).__name__} streaming={self.streaming}")
 
         # Setup resizable display window
         if self.cfg.show:
