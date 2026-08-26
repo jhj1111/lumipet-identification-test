@@ -30,6 +30,16 @@ class Config:
     threshold: float = 0.7
     k: int = 1
     identity_threshold_ratio: float = 0.8
+
+    # 배포 도메인 벤치마크. 경로가 비어 있으면 배포 지표를 계산하지 않는다.
+    # monitor 가 deploy_ 로 시작하는데 deploy_val_path 가 비어 있으면 학습이 즉시 실패한다.
+    deploy_val_path: str = ""
+    deploy_test_path: str = ""
+    deploy_val_far: float = 0.01
+    deploy_val_min_samples: int = 30
+    deploy_val_window: int = 10
+    deploy_val_max_covered: float = 0.25
+    deploy_val_bootstrap: int = 200      # 트랙 단위 부트스트랩 반복 수. 0 이면 신뢰구간 생략
     use_weighted_mean: bool = True
     
     # Preprocessing Settings

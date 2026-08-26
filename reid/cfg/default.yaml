@@ -21,6 +21,18 @@ threshold: 0.7
 k: 1
 # 개체별 매칭 임계값 = inter + ratio x (intra - inter). 개체 2마리로 잡은 잠정치.
 identity_threshold_ratio: 0.8
+
+# 배포 도메인 벤치마크. 비어 있으면 배포 지표를 계산하지 않는다.
+# monitor: deploy_tar_far1 로 바꾸려면 deploy_val_path 가 반드시 있어야 한다.
+deploy_val_path: ""
+deploy_test_path: ""
+deploy_val_far: 0.01
+deploy_val_min_samples: 30
+deploy_val_window: 10
+# 다른 개체가 이 비율 넘게 덮은 크롭은 검증에서 제외한다.
+deploy_val_max_covered: 0.25
+# 트랙 단위 부트스트랩 반복 수. 점추정만 보면 잡음을 개선으로 오독한다.
+deploy_val_bootstrap: 200
 use_weighted_mean: True
 
 # Preprocessing & Augmentations
