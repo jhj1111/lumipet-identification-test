@@ -90,3 +90,16 @@ def test_identities_below_minimum_lists_shortfalls():
 def test_area_ratio_measures_domain_gap():
     """면적 비율이 작을수록 원본 사진과 배포 크롭의 입력 분포 차이가 크다."""
     assert crop_dataset.area_ratio(_box(0, 0, 100, 100), 200, 200) == pytest.approx(0.25)
+
+
+def test_identities_below_minimum_catches_total_failures():
+    """크롭이 한 장도 성공하지 못한 개체는 집계에서 아예 빠지므로 별도로 챙겨야 한다.
+
+    실제로 0174(20장 전부 고양이 2마리 동시 등장)가 전량 실패했는데,
+    성공 집계만 보면 존재하지 않는 개체로 취급되어 보고에서 누락됐다.
+    """
+    counts = {"0001": 9, "0002": 3}          # 0174 는 성공이 0장이라 키 자체가 없다
+    all_labels = ["0001", "0002", "0174"]
+
+    assert crop_dataset.identities_below_minimum(counts, 4) == ["0002"]
+    assert crop_dataset.identities_below_minimum(counts, 4, all_labels) == ["0002", "0174"]

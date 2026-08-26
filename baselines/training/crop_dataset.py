@@ -120,9 +120,16 @@ def area_ratio(box: Detection, width: int, height: int) -> float:
     return box.area / total if total > 0 else 0.0
 
 
-def identities_below_minimum(counts: Dict[str, int], minimum: int) -> List[str]:
-    """크롭 후 장수가 모자라 학습에서 빠지게 될 개체."""
-    return sorted(label for label, n in counts.items() if n < minimum)
+def identities_below_minimum(counts: Dict[str, int], minimum: int,
+                             all_labels: Optional[Sequence[str]] = None) -> List[str]:
+    """크롭 후 장수가 모자라 학습에서 빠지게 될 개체.
+
+    all_labels 를 주면 크롭이 **한 장도** 성공하지 못한 개체까지 포함한다. 성공 집계만
+    보면 그런 개체는 키 자체가 없어 검사를 빠져나간다 — 실제로 0174(20장 전부 고양이
+    2마리 동시 등장)가 전량 실패했는데 보고에서 누락됐다.
+    """
+    labels = set(all_labels) if all_labels is not None else set(counts)
+    return sorted(label for label in labels if counts.get(label, 0) < minimum)
 
 
 # --------------------------------------------------------------------------
@@ -369,8 +376,11 @@ def _report(records, reasons, ratios, per_label, args) -> None:
         print("  p5={:.1%}  p25={:.1%}  p50={:.1%}  p75={:.1%}  p95={:.1%}".format(*pcts))
         print("  (작을수록 원본 사진과 배포 크롭의 입력 분포 차이가 크다)")
 
-    below = identities_below_minimum(per_label, args.min_images_per_id)
-    print(f"\n크롭 후 {args.min_images_per_id}장 미만이 되는 개체: {len(below)}개")
+    all_labels = {r["label"] for r in records}
+    below = identities_below_minimum(per_label, args.min_images_per_id, all_labels)
+    zero = [l for l in below if per_label.get(l, 0) == 0]
+    print(f"\n크롭 후 {args.min_images_per_id}장 미만이 되는 개체: {len(below)}개"
+          f"  (그중 크롭 전량 실패: {len(zero)}개)")
     if below:
         print("  " + ", ".join(below[:20]) + (" ..." if len(below) > 20 else ""))
 
