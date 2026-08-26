@@ -72,3 +72,36 @@ def test_genuine_impostor_unknown_only_produces_impostor():
     gen, imp = metrics.genuine_impostor_scores(q, ql, g, gl, unknown)
     assert len(gen) == 2                              # known 2건만 genuine
     assert len(imp) == 3                              # known 오답 2 + unknown 1
+
+
+def test_roc_auc_eer_perfect_separation():
+    """겹치지 않는 두 분포는 AUC 1.0, EER 0.0."""
+    genuine = np.array([0.8, 0.9, 1.0], dtype=np.float32)
+    impostor = np.array([0.1, 0.2, 0.3], dtype=np.float32)
+
+    auc, eer = metrics.roc_auc_eer(genuine, impostor)
+
+    assert auc == pytest.approx(1.0)
+    assert eer == pytest.approx(0.0)
+
+
+def test_roc_auc_eer_complete_overlap():
+    """같은 분포면 AUC 0.5 근처, EER 0.5 근처."""
+    rng = np.random.default_rng(0)
+    same = rng.normal(0.5, 0.1, 400).astype(np.float32)
+
+    auc, eer = metrics.roc_auc_eer(same, same.copy())
+
+    assert auc == pytest.approx(0.5, abs=0.05)
+    assert eer == pytest.approx(0.5, abs=0.05)
+
+
+def test_roc_auc_eer_empty_impostor_is_perfect():
+    """오탐 표본이 없으면 판정할 것이 없다. 완벽으로 처리한다."""
+    auc, eer = metrics.roc_auc_eer(np.array([0.5]), np.array([]))
+    assert (auc, eer) == (1.0, 0.0)
+
+
+def test_roc_auc_eer_empty_genuine_is_worst():
+    auc, eer = metrics.roc_auc_eer(np.array([]), np.array([0.5]))
+    assert (auc, eer) == (0.0, 1.0)
