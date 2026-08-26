@@ -1,99 +1,87 @@
-from typing import Optional, Any
-import time
+from typing import Any, Optional
+
+import cv2
 import numpy as np
-from tqdm import tqdm
+
+from reid.benchmark import BenchmarkSet, evaluate
 from reid.engine.validator import BaseValidator
-from reid.data.loader import CatDataLoader
+from reid.utils.logger import LOGGER
+
 
 class ExtractorValidator(BaseValidator):
+    """배포 도메인 벤치마크로 Re-ID 성능을 잰다.
+
+    이전 구현은 dataset_path 의 사진을 동적 분할해 정확도를 쟀는데, 학습 홀드아웃과
+    같은 도메인이라 배포 성능 저하를 감지하지 못했다(명세 §1). 지연 측정은
+    PipelineProfiler 와 중복이라 제거했다.
     """
-    Validator for Re-ID performance (Accuracy & Latency) using Dynamic Split.
-    """
+
+    def _split_path(self, split: str) -> str:
+        key = "deploy_val_path" if split == "val" else "deploy_test_path"
+        return getattr(self.cfg, key, "")
+
     def validate(self, pipeline: Optional[Any] = None) -> dict:
-        """
-        Validate dynamic gallery/query split accuracy.
-        """
-        loader = CatDataLoader(self.cfg.dataset_path)
-        gallery_data, query_data = loader.get_reid_split(test_size=self.cfg.test_size)
-        
-        if not pipeline or gallery_data is None or query_data is None:
-            raise ValueError("pipeline, gallery, and query data are required for dynamic validation.")
+        split = str(getattr(self.cfg, "split", "test"))
+        path = self._split_path(split)
+        if not path:
+            key = "deploy_val_path" if split == "val" else "deploy_test_path"
+            raise ValueError(
+                f"{key} 가 비어 있다. 벤치마크 경로를 지정할 것 "
+                f"(python -m reid.benchmark.build 로 생성)."
+            )
+        if pipeline is None:
+            raise ValueError("pipeline 이 필요하다.")
 
-        # Save original visualization flags to suppress display during validation
-        orig_show = pipeline.cfg.show
-        orig_save = pipeline.cfg.save
-        pipeline.cfg.show = False
-        pipeline.cfg.save = False
+        bench = BenchmarkSet.load(
+            path, max_covered=getattr(self.cfg, "deploy_val_max_covered", None))
+        LOGGER.info(f"[{split}] 벤치마크 {len(bench.items)} crops, "
+                    f"갤러리 {len(bench.gallery_paths)}장")
 
-        try:
-            # Ensure pipeline predictor is initialized
-            if pipeline.predictor is None:
-                pipeline.predictor = pipeline._get_predictor()
+        batch = int(getattr(self.cfg, "batch_size", 32))
 
-            # 1. Clear current matcher state to ensure a fair test
-            pipeline.predictor.matcher.is_fitted = False
-            pipeline.predictor.matcher.embeddings = None
-            pipeline.predictor.matcher.labels = []
-            if hasattr(pipeline.predictor.matcher, 'index') and pipeline.predictor.matcher.index is not None:
-                pipeline.predictor.matcher.index.reset()
+        def embed(paths):
+            """크롭을 배치로 나눠 추출한다.
 
-            # 2. Build Temporary Gallery
-            from reid.utils import LOGGER
-            LOGGER.info(f"Building gallery DB with {len(gallery_data)} images...")
-            gallery_embeddings = []
-            gallery_labels = []
-            
-            # Disable verbose output during gallery build if possible
-            for img_path, label in tqdm(gallery_data, desc="Gallery"):
-                # We use the pipeline's individual components directly to bypass the matcher during DB build
-                res = pipeline.detector.predict(img_path)
-                if not res.boxes: 
-                    continue
-                    
-                # Safely take the largest box for registration
-                box = max(res.boxes, key=lambda b: (b.x2 - b.x1) * (b.y2 - b.y1))
-                crop = box.crop(res.orig_img)
-                
-                if crop.size > 0:
-                    emb = pipeline.extractor.predict(crop)
-                    gallery_embeddings.append(emb)
-                    gallery_labels.append(label)
-                    
-            if gallery_embeddings:
-                # Fit the matcher with our temporary gallery
-                pipeline.predictor.matcher.fit(np.vstack(gallery_embeddings), gallery_labels)
-            else:
-                from reid.utils import LOGGER
-                LOGGER.error("Could not extract any embeddings for the gallery.")
-                return {}
+            읽기 실패를 건너뛰면 임베딩 개수가 라벨 개수와 어긋나 조용히 잘못된
+            지표가 나온다. 한 장이라도 못 읽으면 멈춘다.
+            """
+            out = []
+            for i in range(0, len(paths), batch):
+                crops = []
+                for p in paths[i:i + batch]:
+                    im = cv2.imread(p)
+                    if im is None:
+                        raise FileNotFoundError(f"벤치마크 크롭을 읽지 못했다: {p}")
+                    crops.append(im)
+                out.append(np.asarray(pipeline.extractor.predict_batch(crops),
+                                      dtype=np.float32))
+            return np.vstack(out) if out else np.empty((0, 0), dtype=np.float32)
 
-            # 3. Evaluate on Query
-            correct = 0
-            total = len(query_data)
-            latencies = []
-            
-            from reid.utils import LOGGER
-            LOGGER.info(f"Validating on {total} query images...")
-            for img_path, true_label in tqdm(query_data, desc="Query"):
-                start_time = time.time()
-                
-                # Use the full pipeline to predict (Detect -> Extract -> Match against temporary DB)
-                results = pipeline.predict(img_path)
-                
-                latencies.append(time.time() - start_time)
-                
-                if len(results.match_results) > 0:
-                    # Check if the true cat was identified in ANY of the detected boxes
-                    detected_labels = [m.cat_id for m in results.match_results]
-                    if true_label in detected_labels:
-                        correct += 1
-                        
-            accuracy = correct / total if total > 0 else 0
-            avg_latency = np.mean(latencies)
-            
-            LOGGER.info(f"Result -> Accuracy: {accuracy:.4f}, Avg Latency: {avg_latency:.4f}s")
-            return {"accuracy": accuracy, "latency": avg_latency}
-        finally:
-            # Restore original flags
-            pipeline.cfg.show = orig_show
-            pipeline.cfg.save = orig_save
+        far = float(getattr(self.cfg, "deploy_val_far", 0.01))
+        window = int(getattr(self.cfg, "deploy_val_window", 10))
+        q = bench.accumulate(embed(bench.paths), window)
+        g = embed(bench.gallery_paths)
+
+        res = evaluate(
+            bench, q, g, bench.gallery_labels, far=far,
+            min_samples=int(getattr(self.cfg, "deploy_val_min_samples", 30)),
+            bootstrap=int(getattr(self.cfg, "deploy_val_bootstrap", 0)),
+        )
+
+        def ci(key):
+            v = res.get(f"{key}_ci")
+            return f" [{v[0] * 100:.1f}–{v[1] * 100:.1f}]" if v else ""
+
+        LOGGER.info(
+            f"TAR@FAR{far * 100:.0f}% = {res['deploy_tar_far1'] * 100:.1f}%{ci('deploy_tar_far1')} | "
+            f"EER {res['deploy_eer'] * 100:.2f}%{ci('deploy_eer')} | "
+            f"AUC {res['deploy_auc']:.4f} | 개체 {res['deploy_n_ids']}마리"
+        )
+        if res.get("deploy_bootstrap"):
+            LOGGER.info(f"  95% 신뢰구간은 트랙 {len(bench.track_indices)}개를 "
+                        f"{res['deploy_bootstrap']}회 복원추출한 결과다 "
+                        f"(크롭이 아니라 트랙이 실효 표본이다)")
+        for label, d in sorted(res["per_identity"].items()):
+            LOGGER.info(f"  {label:<10} TAR {d['tar'] * 100:5.1f}%  EER {d['eer'] * 100:5.2f}%  "
+                        f"genuine {d['genuine_mean']:.3f}  n={d['n_genuine']}")
+        return res
