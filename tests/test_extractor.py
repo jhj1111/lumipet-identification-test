@@ -49,61 +49,19 @@ def test_build_extractor_ignores_legacy_extractor_type(tmp_path):
     assert isinstance(model, MegaDesExtractorModel)
 
 
-def test_extractor_flow():
-    import os
-    import shutil
+def test_extractor_initializes_and_embeds(tmp_path, dummy_dataset):
+    """모델 초기화와 임베딩 추출만 검증한다. 학습은 test_training_integration 이 다룬다."""
     import numpy as np
-    from reid.core.config import get_config
+
     from reid.container import build_extractor
-    from reid.models.extractor.mega_descriptor.train import MegaDesExtractorTrainer
 
-    print("Testing MegaDesExtractorModel initialization...")
-    cfg = get_config()
-    cfg.model_name = TINY_MODEL
-    cfg.extractor_weights = "weights/test_extractor_weights.pth"
-    cfg.db_path = "embeddings/test_db.npz"
-    cfg.dataset_path = "datasets/mini_dataset"
-    cfg.epochs = 1
-    cfg.batch_size = 2
-    cfg.device = "cpu"  # enforce CPU testing for stability
+    cfg = _tiny_cfg(tmp_path)
+    cfg.dataset_path = str(dummy_dataset)
 
-    # 1. Initialize model
     model = build_extractor(cfg)
     assert isinstance(model, MegaDesExtractorModel)
     assert model.embedding_size > 0
-    print(f"Success! Model embedding size is {model.embedding_size}")
 
-    # 2. Extract features check
-    dummy_img = np.zeros((384, 384, 3), dtype=np.uint8)
+    dummy_img = np.zeros((cfg.imgsz, cfg.imgsz, 3), dtype=np.uint8)
     emb = model.predict(dummy_img)
     assert emb.shape[0] == model.embedding_size
-    print(f"Success! Predict feature shape: {emb.shape}")
-
-    # 3. Train check
-    print("Testing 1 epoch training with ArcFaceLoss...")
-    for cat_name in ["cat1", "cat2"]:
-        dummy_dir = os.path.join(cfg.dataset_path, cat_name)
-        os.makedirs(dummy_dir, exist_ok=True)
-        for i in range(4):
-            dummy_img_path = os.path.join(dummy_dir, f"img_{i}.jpg")
-            if not os.path.exists(dummy_img_path):
-                import cv2
-                cv2.imwrite(dummy_img_path, np.zeros((100, 100, 3), dtype=np.uint8))
-
-    trainer = model._get_trainer()
-    assert isinstance(trainer, MegaDesExtractorTrainer)
-    trainer.train()
-    assert os.path.exists(cfg.extractor_weights)
-    print("Success! Checkpoint saved.")
-
-    # Clean up test outputs
-    if os.path.exists(cfg.extractor_weights):
-        os.remove(cfg.extractor_weights)
-    if os.path.exists(cfg.db_path):
-        os.remove(cfg.db_path)
-    if os.path.exists("datasets/mini_dataset"):
-        shutil.rmtree("datasets/mini_dataset")
-    db_db_path = cfg.db_path.replace(".npz", ".db")
-    if os.path.exists(db_db_path):
-        os.remove(db_db_path)
-    print("All tests passed successfully!")

@@ -100,12 +100,19 @@ reid/
 python3 -m venv .venv
 source .venv/bin/activate
 
-# 의존성 패키지와 현 프로젝트를 개발자 모드로 패키지 등록/설치 (CPU 환경)
-pip install -e ".[cpu]"
+# 추론·등록 (predict / register / list / migrate / export)
+# ONNX Runtime GPU 런타임이 기본 포함됩니다.
+pip install -e .
 
-# ONNX Runtime GPU 및 CUDA 지원 런타임을 연계할 경우 (GPU 환경)
-pip install -e ".[gpu]"
+# 학습(reid train)까지 필요한 경우 — wildlife-tools(ArcFace) 추가
+pip install -e ".[train]"
+
+# 테스트 실행까지 필요한 경우
+pip install -e ".[train,dev]"
 ```
+
+> `train` 의존성을 분리한 이유는 `wildlife-tools`가 git 저장소 의존성이라 설치가 무겁고 느리기 때문입니다.
+> 추론만 하는 배포 환경에서는 설치하지 않아도 동작합니다.
 
 ---
 

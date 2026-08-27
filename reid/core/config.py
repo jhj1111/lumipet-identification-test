@@ -60,17 +60,38 @@ class Config:
     blur_threshold: float = 10.0
 
     # Train, Val Settings
-    batch_size: int = 8
+    batch_size: int = 32
     test_size: float = 0.2
     epochs: int = 5
     lr: float = 0.00005
     optimizer: str = "AdamW"
-    arcface_margin: float = 0.5
+    weight_decay: float = 0.05
+    arcface_margin: float = 0.35
     arcface_scale: float = 64.0
+    accumulation_steps: int = 1
+    grad_checkpointing: bool = True
+    amp: bool = True
+    amp_dtype: str = "bf16"              # "bf16" or "fp16"
+    scheduler: str = "onecycle"          # "onecycle", "cosine", or "none"
+    warmup_pct: float = 0.1
+    patience: int = 5
+    monitor: str = "openset_map"
+    num_workers: int = 4
+    resume: str = ""
+    reset_head: bool = False
+    min_images_per_id: int = 4
+    pk_k: int = 4
+    augment: str = "medium"              # "none", "light", "medium", or "strong"
+    openset_ratio: float = 0.1
+    openset_known_ratio: float = 0.7
+    far_targets: List[float] = field(default_factory=lambda: [0.01, 0.001])
+    name: str = ""
+    log_interval: int = 50
+    run_root: str = "results/train"
 
     # DB Paths
     db_path: str = "embeddings/db.npz"
-    dataset_path: str = "datasets/"
+    dataset_path: Union[str, List[str]] = "datasets/"
     
     # Run Settings
     device: str = "cuda" # or "cpu"
@@ -128,6 +149,13 @@ class Config:
                 try:
                     if isinstance(default_val, bool):
                         setattr(config, k, str(v).lower() in ("true", "1", "yes"))
+                    elif isinstance(default_val, list):
+                        parts = [s.strip() for s in str(v).split(",") if s.strip()]
+                        elem_type = type(default_val[0]) if default_val else str
+                        try:
+                            setattr(config, k, [elem_type(s) for s in parts])
+                        except (ValueError, TypeError):
+                            setattr(config, k, parts)
                     elif default_val is None:
                         setattr(config, k, v)
                     else:
@@ -138,7 +166,11 @@ class Config:
                 # Allow dynamic insertion of unknown keys as strings
                 setattr(config, k, v)
         
-        # 3. Auto-select device (Handle CUDA fallback)
+        # 3. dataset_path: comma-separated value means multiple dataset roots
+        if isinstance(config.dataset_path, str) and "," in config.dataset_path:
+            config.dataset_path = [p.strip() for p in config.dataset_path.split(",") if p.strip()]
+
+        # 4. Auto-select device (Handle CUDA fallback)
         from reid.utils.checks import select_device
         from reid.utils.logger import set_logging
         config.device = select_device(config.device)

@@ -46,11 +46,33 @@ class MegaDesExtractorModel(ExtractorModel):
 
         if weights and os.path.exists(weights):
             try:
-                state_dict = torch.load(weights, weights_only=True, map_location=self.cfg.device)
-                self.model.load_state_dict(state_dict)
-                LOGGER.info(f"🚀 Extractor loaded: '{Path(weights).name}' (Device: {self.cfg.device}, Dim: {self.embedding_size}, Format: PyTorch)")
+                from reid.utils.checkpoint import load_checkpoint
+                ckpt = load_checkpoint(weights, map_location=self.cfg.device)
+                self.model.load_state_dict(ckpt["model"])
+                LOGGER.info(
+                    f"🚀 Extractor loaded: '{Path(weights).name}' "
+                    f"(Device: {self.cfg.device}, Dim: {self.embedding_size}, "
+                    f"Format: {ckpt.get('format', 'wrapper')})"
+                )
             except Exception as e:
-                LOGGER.error(f"Failed loading weights from '{weights}': {e}")
+                # torch의 size mismatch 메시지는 수십 줄이라 요약만 노출하고
+                # 전문은 DEBUG로 내린다. 백본을 바꾸면 흔히 마주치는 경로다.
+                first_line = str(e).strip().splitlines()[0]
+                LOGGER.error(
+                    f"Failed loading weights from '{Path(weights).name}': {first_line} "
+                    f"(전체 메시지는 verbose=DEBUG). Pretrained 백본으로 계속합니다."
+                )
+                LOGGER.debug(f"Full weight-loading error: {e}")
+
+        # Gradient checkpointing: 속도를 약 30% 내주고 활성화 메모리를 크게 아낀다.
+        if getattr(self.cfg, "grad_checkpointing", False):
+            if hasattr(self.model, "set_grad_checkpointing"):
+                self.model.set_grad_checkpointing(enable=True)
+                LOGGER.debug("Gradient checkpointing enabled on backbone.")
+            else:
+                LOGGER.warning(
+                    f"'{self.model_name}' does not support set_grad_checkpointing. Skipped."
+                )
 
     def _get_trainer(self) -> "MegaDesExtractorTrainer":
         """Return the training wrapper."""
