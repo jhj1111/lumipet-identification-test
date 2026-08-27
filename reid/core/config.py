@@ -86,6 +86,7 @@ class Config:
     openset_ratio: float = 0.1
     openset_known_ratio: float = 0.7
     far_targets: List[float] = field(default_factory=lambda: [0.01, 0.001])
+    val_bootstrap: int = 500
     name: str = ""
     log_interval: int = 50
     run_root: str = "results/train"

@@ -33,6 +33,34 @@ def _merge_map(dataset_name: str) -> Dict[str, str]:
     return {name: group[0] for group in groups for name in group}
 
 
+def build_openset_items(images_by_label: Dict[str, List[str]], labels: Sequence[str],
+                        known_ratio: float = 0.7):
+    """개방형 평가용 gallery / query / unknown 마스크를 만든다.
+
+    장수 내림차순으로 앞 `known_ratio` 를 갤러리에 등록된 개체(known)로 두고,
+    known 은 앞 절반이 gallery · 뒤 절반이 query, 나머지 개체는 전부 미등록 query 다.
+    `split` 과 `val` 이 같은 규칙을 써야 두 지표를 견줄 수 있어 함수로 뺐다.
+    """
+    by_count = sorted(labels, key=lambda l: (-len(images_by_label[l]), l))
+    n_known = min(max(1, int(round(len(by_count) * known_ratio))), len(by_count)) if by_count else 0
+    known, unknown = by_count[:n_known], by_count[n_known:]
+
+    gallery, query, unknown_mask = [], [], []
+    for label in known:
+        images = images_by_label[label]
+        half = max(1, len(images) // 2)
+        gallery.extend((p, label) for p in images[:half])
+        for p in images[half:]:
+            query.append((p, label))
+            unknown_mask.append(False)
+    for label in unknown:
+        for p in images_by_label[label]:
+            query.append((p, label))
+            unknown_mask.append(True)
+
+    return gallery, query, unknown_mask, known, unknown
+
+
 def _content_hash(path: str) -> bytes:
     """축소 그레이스케일의 인접 밝기 비교(dHash). 재인코딩되어도 같은 값이 나온다.
 
@@ -254,23 +282,9 @@ class CatDataLoader:
             self.train_items.extend((p, label) for p in images[n_val:])
 
         # open-set: holdout 을 known / unknown 으로 나눈다
-        by_count = sorted(self.holdout_labels,
-                          key=lambda l: (-len(self.images_by_label[l]), l))
-        n_known = min(max(1, int(round(len(by_count) * known_ratio))), len(by_count)) if by_count else 0
-        known, unknown = by_count[:n_known], by_count[n_known:]
-
-        self.gallery_items, self.query_items, self.query_unknown_mask = [], [], []
-        for label in known:
-            images = self.images_by_label[label]
-            half = max(1, len(images) // 2)
-            self.gallery_items.extend((p, label) for p in images[:half])
-            for p in images[half:]:
-                self.query_items.append((p, label))
-                self.query_unknown_mask.append(False)
-        for label in unknown:
-            for p in self.images_by_label[label]:
-                self.query_items.append((p, label))
-                self.query_unknown_mask.append(True)
+        (self.gallery_items, self.query_items, self.query_unknown_mask,
+         known, unknown) = build_openset_items(
+            self.images_by_label, self.holdout_labels, known_ratio)
 
         self.stats = {
             "n_roots": len(self.roots),
