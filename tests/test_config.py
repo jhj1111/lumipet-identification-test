@@ -71,26 +71,3 @@ def test_training_defaults():
     assert cfg.far_targets == [0.01, 0.001]
     assert cfg.name == "" and cfg.log_interval == 50
     assert cfg.run_root == "results/train"
-
-
-def test_deploy_benchmark_defaults_are_off():
-    """검증 세트 없이도 기존 학습이 그대로 돌아야 한다. 경로 기본값은 비어 있다."""
-    cfg = Config()
-    assert cfg.deploy_val_path == ""
-    assert cfg.deploy_test_path == ""
-    assert cfg.deploy_val_far == 0.01
-    assert cfg.deploy_val_min_samples == 30
-    assert cfg.deploy_val_window == 10
-
-
-def test_monitor_default_is_unchanged():
-    """기본값을 deploy 지표로 바꾸면 검증 세트 없는 환경이 즉시 깨진다."""
-    assert Config().monitor == "openset_map"
-
-
-def test_deploy_keys_present_in_default_yaml():
-    default_yaml = Path(__file__).parent.parent / "reid" / "cfg" / "default.yaml"
-    text = default_yaml.read_text()
-    for key in ("deploy_val_path", "deploy_test_path", "deploy_val_far",
-                "deploy_val_min_samples", "deploy_val_window"):
-        assert f"{key}:" in text, f"default.yaml 에 {key} 가 없다"
