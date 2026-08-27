@@ -28,7 +28,8 @@ class Config:
     faiss_hnsw_m: int = 32
     faiss_min_ivf_vectors: int = 100
     threshold: float = 0.7
-    k: int = 5
+    k: int = 1
+    identity_threshold_ratio: float = 0.8
     use_weighted_mean: bool = True
     
     # Preprocessing Settings
@@ -99,7 +100,6 @@ class Config:
     save_path: Optional[str] = None
     show: bool = True
     dev: bool = False
-    track: bool = True
     tracker: str = "cfg/trackers/fasttrack.yaml"
     fp16: bool = True
     verbose: Union[bool, str] = "INFO"

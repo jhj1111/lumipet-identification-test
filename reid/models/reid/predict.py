@@ -52,6 +52,8 @@ class ReIdPredictor(BasePredictor):
                     f"Please delete your database file '{extractor.cfg.db_path}' and re-register the cats."
                 )
             self.matcher.fit(embeddings, labels)
+            # 개체별 임계값이 있으면 전역 threshold 대신 그것을 쓴다.
+            self.matcher.set_identity_thresholds(extractor.store.get_identity_thresholds())
         else:
             from reid.utils.logger import LOGGER
             LOGGER.warning("Embedding database is empty.")
@@ -67,7 +69,8 @@ class ReIdPredictor(BasePredictor):
     def inference(self, im: Any) -> Results:
         """Detect bounding boxes, crop and filter by quality, then apply state-machine Re-ID in batch."""
         with self.profiler.profile("detection"):
-            results = self.detector_predictor(im)
+            # 검출기에는 프레임(ndarray)만 넘어가므로 영상인지 알 수 없다. 직접 알려준다.
+            results = self.detector_predictor(im, streaming=self.streaming)
         img_pixels = results.orig_img
         
         n_boxes = len(results.boxes)

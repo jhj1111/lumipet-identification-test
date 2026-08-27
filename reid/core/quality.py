@@ -42,6 +42,7 @@ class SuitabilityReport:
     recommendations: List[str] = field(default_factory=list)
     front_anchor_idx: Optional[int] = None
     pruned_count: int = 0
+    threshold: Optional[float] = None   # 이 개체 전용 매칭 임계값
 
     # TODO: 향후 FastAPI 백엔드 및 React 웹 대시보드 연동 시 JSON 직렬화(to_dict) 확장
 
@@ -57,7 +58,8 @@ class RegistrationQualityInspector:
         min_conf: float = 0.60,
         adaptive_blur_size: int = 512,
         adaptive_min_blur: float = 5.0,
-        blur_imgsz: int = 384
+        blur_imgsz: int = 384,
+        identity_threshold_ratio: float = 0.8
     ) -> None:
         self.min_blur = min_blur
         self.min_size = min_size
@@ -65,6 +67,7 @@ class RegistrationQualityInspector:
         self.adaptive_blur_size = adaptive_blur_size
         self.adaptive_min_blur = adaptive_min_blur
         self.blur_imgsz = blur_imgsz
+        self.identity_threshold_ratio = identity_threshold_ratio
 
         LOGGER.debug(
             f"Initialized RegistrationQualityInspector: min_blur={self.min_blur}, "
@@ -185,6 +188,9 @@ class RegistrationQualityInspector:
 
         # 3. Consistency & Outlier Pruning (0 ~ 25 pts)
         pruned_count = 0
+        # 1장뿐이면 intra 를 잴 수 없어 개체별 임계값을 추정하지 못한다. None 이면
+        # 매처가 전역 임계값으로 되돌아간다.
+        identity_threshold = None
         if n_samples == 1:
             s_consistency = 15.0
             s_diversity = 5.0
@@ -206,6 +212,16 @@ class RegistrationQualityInspector:
             sep_stats = metrics.identity_separation(active_embeddings, other_embeddings)
             mean_sim = sep_stats["intra_mean"]
             separation = sep_stats["separation"]
+
+            # 개체별 매칭 임계값: impostor 평균과 genuine 평균 사이의 볼록 결합.
+            # 전역 상수 하나로는 개체마다 다른 점수 스케일을 감당하지 못한다 —
+            # 배포 영상에서 전역 0.433 은 lulu 를 전부 놓쳤고(TAR 0%),
+            # 전역 0.20 은 white 에서 미등록 개체를 97% 수락했다.
+            # ratio 0.8 은 개체 2마리로 잡은 잠정치이며 등록 개체가 늘면 재보정이 필요하다.
+            # 근거: dev/notes/2026-08-22-similarity-diagnosis.md
+            identity_threshold = float(
+                sep_stats["inter_mean"] + self.identity_threshold_ratio * separation
+            )
 
             LOGGER.debug(
                 f"'{label}' Separation (Active set: {len(active_indices)}): "
@@ -291,7 +307,8 @@ class RegistrationQualityInspector:
             status_level=status_level,
             recommendations=recommendations,
             front_anchor_idx=front_anchor_idx,
-            pruned_count=pruned_count
+            pruned_count=pruned_count,
+            threshold=identity_threshold
         )
 
     def _prune_outliers(self, embeddings: np.ndarray, label: str) -> Tuple[List[int], int]:

@@ -23,7 +23,8 @@ class EmbeddingStore:
             diversity_score REAL DEFAULT 0.0,
             status_level TEXT NOT NULL DEFAULT 'UNCHECKED',
             recommendations TEXT,
-            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            threshold REAL DEFAULT NULL
         );
     """
 
@@ -75,8 +76,8 @@ class EmbeddingStore:
     SQL_UPSERT_PROFILE = """
         INSERT INTO identity_profiles (
             label, sample_count, total_score, quality_avg, consistency_score,
-            diversity_score, status_level, recommendations, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+            diversity_score, status_level, recommendations, updated_at, threshold
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?)
         ON CONFLICT(label) DO UPDATE SET
             sample_count = excluded.sample_count,
             total_score = excluded.total_score,
@@ -85,10 +86,14 @@ class EmbeddingStore:
             diversity_score = excluded.diversity_score,
             status_level = excluded.status_level,
             recommendations = excluded.recommendations,
-            updated_at = CURRENT_TIMESTAMP
+            updated_at = CURRENT_TIMESTAMP,
+            threshold = excluded.threshold
     """
     SQL_SELECT_PROFILE_BY_LABEL = "SELECT * FROM identity_profiles WHERE label = ?"
     SQL_SELECT_ALL_PROFILES = "SELECT * FROM identity_profiles"
+    SQL_SELECT_THRESHOLDS = (
+        "SELECT label, threshold FROM identity_profiles WHERE threshold IS NOT NULL"
+    )
     SQL_DELETE_PROFILE_BY_LABEL = "DELETE FROM identity_profiles WHERE label = ?"
 
     def __init__(self, db_path: str = "embeddings/db.db"):
@@ -115,6 +120,15 @@ class EmbeddingStore:
     def _migrate_schema(self):
         """Check and migrate legacy embeddings schema to support quality metadata."""
         cursor = self.conn.cursor()
+
+        # 개체별 매칭 임계값. 기존 DB 에는 없으므로 뒤에 덧붙인다.
+        cursor.execute("PRAGMA table_info(identity_profiles)")
+        profile_cols = {row[1] for row in cursor.fetchall()}
+        if profile_cols and "threshold" not in profile_cols:
+            cursor.execute("ALTER TABLE identity_profiles ADD COLUMN threshold REAL DEFAULT NULL")
+            self.conn.commit()
+            LOGGER.debug("Migrated identity_profiles table schema with per-identity threshold.")
+
         cursor.execute("PRAGMA table_info(embeddings)")
         existing_cols = {row[1] for row in cursor.fetchall()}
 
@@ -244,7 +258,8 @@ class EmbeddingStore:
                 report.consistency_score,
                 report.diversity_score,
                 status_val,
-                recs_json
+                recs_json,
+                report.threshold
             )
         )
         self.conn.commit()
@@ -275,7 +290,8 @@ class EmbeddingStore:
                 recommendations=["미검사 상태: 'reid inspect' 명령어를 통해 적합성 진단을 수행할 수 있습니다."]
             )
 
-        # row: (label, sample_count, total_score, quality_avg, consistency_score, diversity_score, status_level, recommendations, updated_at)
+        # row: (label, sample_count, total_score, quality_avg, consistency_score,
+        #       diversity_score, status_level, recommendations, updated_at, threshold)
         recs = json.loads(row[7]) if row[7] else []
         try:
             status_enum = StatusLevel(row[6])
@@ -295,7 +311,8 @@ class EmbeddingStore:
             consistency_score=row[4],
             diversity_score=row[5],
             status_level=status_enum,
-            recommendations=recs
+            recommendations=recs,
+            threshold=row[9] if len(row) > 9 else None
         )
 
     def list_identity_profiles(self) -> Dict[str, SuitabilityReport]:
@@ -324,9 +341,16 @@ class EmbeddingStore:
                 consistency_score=row[4],
                 diversity_score=row[5],
                 status_level=status_enum,
-                recommendations=recs
+                recommendations=recs,
+                threshold=row[9] if len(row) > 9 else None
             )
         return profiles
+
+    def get_identity_thresholds(self) -> Dict[str, float]:
+        """개체별 매칭 임계값. 값이 없는 개체는 빠지고, 매처가 전역 임계값으로 되돌아간다."""
+        cursor = self.conn.cursor()
+        cursor.execute(self.SQL_SELECT_THRESHOLDS)
+        return {row[0]: float(row[1]) for row in cursor.fetchall()}
 
     def get_all(self, model_name: Optional[str] = None) -> Tuple[np.ndarray, List[str]]:
         """Return all embeddings and labels matching model_name."""

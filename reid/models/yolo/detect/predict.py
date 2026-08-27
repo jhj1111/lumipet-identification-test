@@ -7,6 +7,8 @@ class YoloPredictor(BasePredictor):
     """
     YOLOv8 Predictor following the BasePredictor interface with FP16 and ONNX support.
     """
+    _tracking_registered = False
+
     def preprocess(self, im: Any) -> Any:
         return im
 
@@ -15,21 +17,29 @@ class YoloPredictor(BasePredictor):
         use_fp16 = getattr(self.cfg, "yolo_fp16", False) or getattr(self.cfg, "fp16", False)
         half = 'fp16' if use_fp16 and ("cuda" in str(device)) else 'fp32'
 
-        if self.cfg.track:
-            tracker = get_cfg_path(self.cfg.tracker)
-            self.cfg.tracker = str(tracker) if tracker else "bytetrack.yaml"
-            return self.model.track(
-                im,
-                conf=self.cfg.conf,
-                iou=self.cfg.iou,
-                persist=True,
-                tracker=self.cfg.tracker,
-                device=device,
-                quantize=half,
-                verbose=False
-            )
-        else:
-            return self.model(im, conf=self.cfg.conf, iou=self.cfg.iou, device=device, half=half, verbose=False)
+        if not self.streaming:
+            # ultralytics 는 추적 콜백을 모델 객체에 등록하고, 이후 새로 만드는
+            # predictor 에도 그대로 넘긴다(engine/model.py). 그래서 track() 을 한 번
+            # 호출한 프로세스는 평범한 predict() 도 추적을 태운다. 모드가 바뀔 때
+            # 콜백을 걷어내야 등록이 검출 박스를 그대로 받는다.
+            if self._tracking_registered:
+                self.model.reset_callbacks()
+                self._tracking_registered = False
+            return self.model(im, conf=self.cfg.conf, iou=self.cfg.iou, device=device, quantize=half, verbose=False)
+
+        tracker = get_cfg_path(self.cfg.tracker)
+        self.cfg.tracker = str(tracker) if tracker else "bytetrack.yaml"
+        self._tracking_registered = True
+        return self.model.track(
+            im,
+            conf=self.cfg.conf,
+            iou=self.cfg.iou,
+            persist=True,
+            tracker=self.cfg.tracker,
+            device=device,
+            quantize=half,
+            verbose=False
+        )
 
     def postprocess(self, preds: Any, img: Any, orig_img: Any, target_id: Optional[List[int]] = None) -> Results:
         """Convert ultralytics Results object to custom Results representation."""

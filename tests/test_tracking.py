@@ -9,11 +9,9 @@ def test_config_properties():
     config = Config()
     # Assert default tracking and dev properties exist
     assert hasattr(config, "dev")
-    assert hasattr(config, "track")
     assert hasattr(config, "tracker")
     assert hasattr(config, "fp16")
     assert config.dev is False
-    assert config.track is True
     assert config.tracker == "cfg/trackers/fasttrack.yaml"
     assert config.fp16 is True
     
@@ -30,17 +28,15 @@ def test_config_properties():
     assert config.blur_threshold == 10.0
 
 def test_config_cli_overrides():
-    test_args = ["predict", "dev=False", "track=False", "tracker=botsort.yaml"]
+    test_args = ["predict", "dev=False", "tracker=botsort.yaml"]
     with patch.object(sys, "argv", ["cli.py"] + test_args):
         config = Config.load(yaml_path=None)
         assert config.dev is False
-        assert config.track is False
         assert config.tracker == "botsort.yaml"
 
 def test_config_yaml_loading():
     yaml_content = """
 dev: False
-track: False
 tracker: "test_tracker.yaml"
 """
     with tempfile.NamedTemporaryFile("w", delete=False, suffix=".yaml") as f:
@@ -51,7 +47,6 @@ tracker: "test_tracker.yaml"
         with patch.object(sys, "argv", ["cli.py"]):
             config = Config.load(yaml_path=temp_path)
             assert config.dev is False
-            assert config.track is False
             assert config.tracker == "test_tracker.yaml"
     finally:
         os.remove(temp_path)
@@ -68,9 +63,8 @@ def test_yolo_predictor_tracking():
     
     dummy_img_frame = np.zeros((100, 100, 3), dtype=np.uint8)
     
-    # 1. Test when track=True
+    # 1. 스트림 소스(영상·웹캠)에서는 추적을 쓴다
     cfg = Config()
-    cfg.track = True
     cfg.tracker = "bytetrack.yaml"
     cfg.conf = 0.25
     cfg.iou = 0.7
@@ -93,9 +87,10 @@ def test_yolo_predictor_tracking():
     
     mock_model.track.return_value = [mock_result]
     predictor.setup_model(mock_model)
-    
-    # Pass a numpy array so that it executes single-frame inference
-    results = predictor(dummy_img_frame)
+    predictor.streaming = True
+
+    # predict() 는 소스 종류로 streaming 을 정하므로, 스트림 상황은 프레임 단위 경로로 재현한다
+    results = predictor.predict_once(dummy_img_frame)
     
     from reid.utils import get_cfg_path
     expected_tracker = str(get_cfg_path("bytetrack.yaml"))
@@ -113,8 +108,7 @@ def test_yolo_predictor_tracking():
     assert len(results.boxes) == 1
     assert results.boxes[0].track_id == 42
     
-    # 2. Test when track=False
-    cfg.track = False
+    # 2. 정지 이미지·픽셀 배열(등록·이미지 분석)에서는 순수 검출을 쓴다
     mock_model_no_track = MagicMock()
     # Mock model call return value structure
     mock_box_no_track = MagicMock()
@@ -134,12 +128,13 @@ def test_yolo_predictor_tracking():
     predictor_no_track.setup_model(mock_model_no_track)
     results_no_track = predictor_no_track(dummy_img_frame)
     
+    # ultralytics 에서 half 는 deprecated 되어 quantize 로 통일했다 (추적 경로와 동일)
     mock_model_no_track.assert_called_once_with(
         dummy_img_frame,
         conf=0.25,
         iou=0.7,
         device=predictor_no_track.device,
-        half='fp32',
+        quantize='fp32',
         verbose=False
     )
     assert len(results_no_track.boxes) == 1
@@ -436,7 +431,7 @@ def test_new_optimization_configs():
     cfg = Config()
     # Assert defaults
     assert hasattr(cfg, "k")
-    assert cfg.k == 5
+    assert cfg.k == 1
     assert cfg.use_weighted_mean is True
     assert cfg.use_multi_scale_crop is False
     assert cfg.multi_scale_factors == [0.85, 1.0, 1.15]
