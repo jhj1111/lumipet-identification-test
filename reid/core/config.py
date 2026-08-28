@@ -30,7 +30,6 @@ class Config:
     threshold: float = 0.7
     k: int = 1
     identity_threshold_ratio: float = 0.8
-    use_weighted_mean: bool = True
     
     # Preprocessing Settings
     use_multi_scale_crop: bool = False
@@ -54,6 +53,7 @@ class Config:
     candidate_interval: int = 20
     lock_interval: int = 60
     unknown_interval: int = 10
+    vote_window: int = 5  # 트랙 라벨 투표 창. 개체 교체 전환 지연 예산이다
     
     # Image Quality Filters
     min_bbox_width: int = 32

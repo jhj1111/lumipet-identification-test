@@ -21,7 +21,6 @@ threshold: 0.7
 k: 1
 # 개체별 매칭 임계값 = inter + ratio x (intra - inter). 개체 2마리로 잡은 잠정치.
 identity_threshold_ratio: 0.8
-use_weighted_mean: True
 
 # Preprocessing & Augmentations
 use_multi_scale_crop: False
@@ -44,6 +43,7 @@ threshold_hysteresis: 0.55
 candidate_interval: 20
 lock_interval: 60
 unknown_interval: 10
+vote_window: 5      # 트랙 라벨 투표 창(매칭 횟수). 개체 교체 전환 지연 예산이다
 min_bbox_width: 32
 min_bbox_height: 32
 blur_threshold: 10.0
