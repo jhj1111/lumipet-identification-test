@@ -1,8 +1,12 @@
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
+import hashlib
 import os
 
+import cv2
+import numpy as np
 import torch
+import yaml
 from torch.utils.data import DataLoader, Dataset
 from PIL import Image
 from sklearn.model_selection import train_test_split
@@ -12,6 +16,84 @@ from reid.data.transforms import get_train_transform, get_val_transform
 from reid.utils.logger import LOGGER
 
 IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg")
+DUPLICATE_IDS_PATH = Path(__file__).resolve().parents[1] / "cfg" / "duplicate_ids.yaml"
+
+
+def _merge_map(dataset_name: str) -> Dict[str, str]:
+    """중복 등록된 개체 번호 → 대표 라벨. 해당 데이터셋 항목이 없으면 빈 맵.
+
+    같은 고양이가 여러 번호로 등록되어 있으면 한쪽이 개방형 홀드아웃으로 빠져도
+    쌍둥이가 학습셋에 남아 "처음 보는 개체"가 아니게 된다. 근거는 파일 주석 참조.
+    """
+    if not DUPLICATE_IDS_PATH.exists():
+        return {}
+
+    with open(DUPLICATE_IDS_PATH, "r") as f:
+        groups = (yaml.safe_load(f) or {}).get(dataset_name) or []
+    return {name: group[0] for group in groups for name in group}
+
+
+def build_openset_items(images_by_label: Dict[str, List[str]], labels: Sequence[str],
+                        known_ratio: float = 0.7):
+    """개방형 평가용 gallery / query / unknown 마스크를 만든다.
+
+    장수 내림차순으로 앞 `known_ratio` 를 갤러리에 등록된 개체(known)로 두고,
+    known 은 앞 절반이 gallery · 뒤 절반이 query, 나머지 개체는 전부 미등록 query 다.
+    `split` 과 `val` 이 같은 규칙을 써야 두 지표를 견줄 수 있어 함수로 뺐다.
+    """
+    by_count = sorted(labels, key=lambda l: (-len(images_by_label[l]), l))
+    n_known = min(max(1, int(round(len(by_count) * known_ratio))), len(by_count)) if by_count else 0
+    known, unknown = by_count[:n_known], by_count[n_known:]
+
+    gallery, query, unknown_mask = [], [], []
+    for label in known:
+        images = images_by_label[label]
+        half = max(1, len(images) // 2)
+        gallery.extend((p, label) for p in images[:half])
+        for p in images[half:]:
+            query.append((p, label))
+            unknown_mask.append(False)
+    for label in unknown:
+        for p in images_by_label[label]:
+            query.append((p, label))
+            unknown_mask.append(True)
+
+    return gallery, query, unknown_mask, known, unknown
+
+
+def _content_hash(path: str) -> bytes:
+    """축소 그레이스케일의 인접 밝기 비교(dHash). 재인코딩되어도 같은 값이 나온다.
+
+    바이트 해시로는 부족하다. 중복 등록된 사진은 상당수가 JPEG 재인코딩본이라
+    픽셀은 같아도 바이트가 다르다. 1/8 축소 디코딩으로 읽어 비용도 줄인다.
+    """
+    img = cv2.imread(path, cv2.IMREAD_REDUCED_GRAYSCALE_8)
+    if img is None:
+        img = cv2.imread(path, cv2.IMREAD_GRAYSCALE)
+    if img is None:
+        return hashlib.md5(Path(path).read_bytes()).digest()
+
+    small = cv2.resize(img, (17, 16), interpolation=cv2.INTER_AREA).astype(np.int16)
+    return np.packbits(small[:, 1:] > small[:, :-1]).tobytes()
+
+
+def _drop_duplicate_images(paths: List[str]) -> List[str]:
+    """내용이 같은 이미지를 한 장만 남긴다. 병합된 그룹에만 적용한다.
+
+    병합하면 양쪽 번호에 있던 동일 사진이 한 라벨 안에 두 장씩 들어온다.
+    그대로 두면 샘플러가 그 개체를 과대표집한다.
+
+    한계: 크롭 박스가 1픽셀 어긋난 쌍은 해시가 갈려 남는다. 실측으로
+    cat_individuals_cropped 에서 6쌍이다. 해밍 허용치를 주면 같은 그룹의 *다른*
+    사진까지 지워서 오히려 손해였다(허용치 4에서 과제거 26쌍).
+    """
+    seen, kept = set(), []
+    for p in paths:
+        digest = _content_hash(p)
+        if digest not in seen:
+            seen.add(digest)
+            kept.append(p)
+    return kept
 
 
 class CatDataset(Dataset):
@@ -99,16 +181,18 @@ class CatDataLoader:
 
         최소 장수 판정을 디렉터리마다 하지 않고 개체 단위로 합산한 뒤에 한다.
         세션별로 잘게 나뉜 데이터셋이 통째로 스킵되는 것을 막기 위함이다.
+        중복 등록된 개체를 합치는 것도 이 판정보다 먼저다.
         """
         use_namespace = len(self.roots) > 1
         by_label: Dict[str, List[str]] = {}
-        skipped = 0
+        merged_labels: set = set()
 
         for root in self.roots:
             if not root.exists():
                 LOGGER.warning(f"Dataset path {root} does not exist.")
                 continue
 
+            merge_map = _merge_map(root.name)
             for name in sorted(os.listdir(root)):
                 id_dir = root / name
                 if not id_dir.is_dir():
@@ -118,16 +202,24 @@ class CatDataLoader:
                     str(f) for f in id_dir.rglob("*")
                     if f.is_file() and f.suffix.lower() in IMAGE_EXTENSIONS
                 )
-                if len(images) < self.min_images_per_id:
-                    skipped += 1
-                    continue
 
-                label = f"{root.name}/{name}" if use_namespace else name
-                by_label[label] = images
+                merged_name = merge_map.get(name, name)
+                label = f"{root.name}/{merged_name}" if use_namespace else merged_name
+                if label in by_label:
+                    merged_labels.add(label)
+                by_label.setdefault(label, []).extend(images)
 
+        for label in merged_labels:
+            by_label[label] = _drop_duplicate_images(by_label[label])
+        if merged_labels:
+            LOGGER.info(f"Merged duplicate identities into {len(merged_labels)} label(s).")
+
+        skipped = [l for l, imgs in by_label.items() if len(imgs) < self.min_images_per_id]
+        for label in skipped:
+            del by_label[label]
         if skipped:
             LOGGER.warning(
-                f"Skipped {skipped} identity(ies) with fewer than "
+                f"Skipped {len(skipped)} identity(ies) with fewer than "
                 f"{self.min_images_per_id} images."
             )
         return by_label
@@ -190,23 +282,9 @@ class CatDataLoader:
             self.train_items.extend((p, label) for p in images[n_val:])
 
         # open-set: holdout 을 known / unknown 으로 나눈다
-        by_count = sorted(self.holdout_labels,
-                          key=lambda l: (-len(self.images_by_label[l]), l))
-        n_known = min(max(1, int(round(len(by_count) * known_ratio))), len(by_count)) if by_count else 0
-        known, unknown = by_count[:n_known], by_count[n_known:]
-
-        self.gallery_items, self.query_items, self.query_unknown_mask = [], [], []
-        for label in known:
-            images = self.images_by_label[label]
-            half = max(1, len(images) // 2)
-            self.gallery_items.extend((p, label) for p in images[:half])
-            for p in images[half:]:
-                self.query_items.append((p, label))
-                self.query_unknown_mask.append(False)
-        for label in unknown:
-            for p in self.images_by_label[label]:
-                self.query_items.append((p, label))
-                self.query_unknown_mask.append(True)
+        (self.gallery_items, self.query_items, self.query_unknown_mask,
+         known, unknown) = build_openset_items(
+            self.images_by_label, self.holdout_labels, known_ratio)
 
         self.stats = {
             "n_roots": len(self.roots),

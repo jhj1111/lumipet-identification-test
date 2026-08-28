@@ -2,6 +2,10 @@ from typing import Dict, Iterable, Optional, Tuple
 
 import numpy as np
 
+# np.trapz 는 NumPy 2.0 에서 제거되고 trapezoid 로 바뀌었다. pyproject 가 numpy 를
+# 버전 없이 고정하므로 어느 쪽 환경에서도 동작하게 둔다.
+_trapezoid = getattr(np, "trapezoid", None) or np.trapz
+
 
 def _l2(emb: np.ndarray) -> np.ndarray:
     """L2 정규화. 정규화된 벡터의 내적이 곧 코사인 유사도가 된다."""
@@ -166,3 +170,33 @@ def threshold_at_far(genuine: np.ndarray, impostor: np.ndarray,
     thr = float(np.quantile(impostor, 1.0 - far))
     tar = float(np.mean(genuine >= thr)) if len(genuine) else 0.0
     return thr, tar
+
+
+def roc_auc_eer(genuine: np.ndarray, impostor: np.ndarray) -> Tuple[float, float]:
+    """genuine/impostor 점수 분포에서 AUC와 EER을 구한다.
+
+    임계값을 훑으며 (FAR, TAR) 궤적을 그리고 그 아래 면적이 AUC,
+    FAR == 1 - TAR 이 되는 지점의 오류율이 EER 이다.
+
+    표본이 한쪽만 있으면 판정할 것이 없다. impostor 가 없으면 완벽(1.0, 0.0),
+    genuine 이 없으면 최악(0.0, 1.0) 으로 둔다 — 호출부가 분기하지 않게 하기 위함이다.
+    """
+    genuine = np.asarray(genuine, dtype=np.float64).ravel()
+    impostor = np.asarray(impostor, dtype=np.float64).ravel()
+    if len(impostor) == 0:
+        return 1.0, 0.0
+    if len(genuine) == 0:
+        return 0.0, 1.0
+
+    labels = np.r_[np.ones(len(genuine)), np.zeros(len(impostor))]
+    scores = np.r_[genuine, impostor]
+    order = np.argsort(-scores)
+    labels = labels[order]
+
+    tar = np.cumsum(labels) / len(genuine)
+    far = np.cumsum(1.0 - labels) / len(impostor)
+    auc = float(_trapezoid(tar, far))
+
+    i = int(np.argmin(np.abs(far - (1.0 - tar))))
+    eer = float((far[i] + 1.0 - tar[i]) / 2.0)
+    return auc, eer

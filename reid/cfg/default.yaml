@@ -92,6 +92,7 @@ augment: "medium"      # "none", "light", "medium", or "strong"
 openset_ratio: 0.1
 openset_known_ratio: 0.7
 far_targets: [0.01, 0.001]
+val_bootstrap: 500   # val 지표의 개체 부트스트랩 횟수. 0 이면 구간을 내지 않는다
 name: ""
 log_interval: 50
 run_root: "results/train"
