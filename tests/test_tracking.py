@@ -142,54 +142,43 @@ def test_yolo_predictor_tracking():
 
 
 def test_track_state_manager():
-    from unittest.mock import MagicMock
     from reid.core.tracker import TrackStateManager
     from reid.core.types import MatchResult
     import numpy as np
 
-
-    manager = TrackStateManager(max_tracks=2)
-    match_res1 = MatchResult(cat_id="Nabi", similarity=0.85)
+    TH = (0.70, 0.85, 0.55)
+    manager = TrackStateManager(max_tracks=2, vote_window=5)
     emb1 = np.ones(512)
 
-    # 1. Test update and hit
-    manager.update_track(1, emb1, match_res1)
+    # 1. 갱신과 히트. 반환 임베딩은 마지막 프레임 임베딩 그대로다 (평균이 아니다)
+    manager.update_track(1, emb1, MatchResult(cat_id="Nabi", similarity=0.85), *TH)
     cached = manager.get_match(1)
     assert cached is not None
-    assert np.allclose(cached[0], emb1 / np.linalg.norm(emb1))
+    assert np.allclose(cached[0], emb1)
     assert cached[1].cat_id == "Nabi"
 
-    # 2. Test cache miss
+    # 2. 미스
     assert manager.get_match(99) is None
 
-    # 3. Test LRU eviction
-    match_res2 = MagicMock()
-    match_res2.similarity = 0.85
+    # 3~4. 용량이 찬 상태에서 기존 트랙을 갱신해도 축출되지 않는다
     emb2 = np.ones(512) * 2
-    manager.update_track(2, emb2, match_res2)
-    
-    # 4. Test updating existing track at capacity does NOT trigger eviction
-    manager.update_track(2, emb2 * 1.5, match_res2)
-    assert manager.get_match(1) is not None  # Accessing track 1 makes it most recently used (LRU)
+    manager.update_track(2, emb2, MatchResult(cat_id="Mimi", similarity=0.85), *TH)
+    manager.update_track(2, emb2 * 1.5, MatchResult(cat_id="Mimi", similarity=0.85), *TH)
+    assert manager.get_match(1) is not None   # 트랙 1 접근 → 최근 사용으로 이동
     assert len(manager.tracks) == 2
 
-    # Now add track 3 to trigger eviction of track 2 (least recently used)
-    match_res3 = MagicMock()
-    match_res3.similarity = 0.85
+    # 트랙 3 추가 → 가장 오래 안 쓴 트랙 2가 축출된다
     emb3 = np.ones(512) * 3
-    manager.update_track(3, emb3, match_res3)
-
-    # Track 2 should be evicted (as track 1 was accessed and became recently used)
+    manager.update_track(3, emb3, MatchResult(cat_id="Coco", similarity=0.85), *TH)
     assert manager.get_match(2) is None
     assert manager.get_match(1) is not None
     assert manager.get_match(3) is not None
 
-    # 5. Test embedding history is capped to prevent unbounded memory growth
+    # 5. 투표 창은 상한을 넘지 않는다
     state = manager.tracks[1]
-    # Add observations 20 times
-    for i in range(20):
-        state.add_observation(np.ones(512) * i, match_res2)
-    assert len(state.observations) <= 10  # Capped at 10
+    for _ in range(20):
+        state.record_match(np.ones(512), MatchResult(cat_id="Nabi", similarity=0.85), *TH)
+    assert len(state.votes) == 5
 
 
 def test_reid_predictor_caching():
@@ -344,87 +333,100 @@ def test_quality_filtering():
     assert extractor.predict.call_count == 1
 
 def test_state_machine_transitions():
+    """승격은 지속된 근거를 요구한다.
+
+    update_state 가 보는 값은 단일 프레임 유사도가 아니라 투표 창의 융합값이다.
+    그래서 낮은 값이 창에 남아 있는 동안은 좋은 프레임 하나로 승격되지 않고,
+    그 값이 창에서 밀려나야 올라간다. 단일 프레임 노이즈로 Lock 이 튀는 것을 막는다.
+    """
     from reid.models.reid.predict import ReIdPredictor
     from reid.core.types import Results, BBox, MatchResult
     from reid.core.config import Config
     from unittest.mock import MagicMock
     import numpy as np
-    
-    detector = MagicMock()
-    extractor = MagicMock()
-    matcher = MagicMock()
-    
+
+    detector, extractor, matcher = MagicMock(), MagicMock(), MagicMock()
     extractor.store.get_all.return_value = (np.array([]), [])
     extractor.cfg.imgsz = 384
     extractor.predict.return_value = np.ones(512)
-    
+    extractor.predict_batch = MagicMock(side_effect=lambda crops: np.ones((len(crops), 512)))
+
     cfg = Config()
-    cfg.track = True
     cfg.threshold_candidate = 0.70
     cfg.threshold_lock = 0.85
     cfg.threshold_hysteresis = 0.55
-    cfg.candidate_interval = 2
+    cfg.candidate_interval = 1      # 매 프레임 재매칭하여 융합만 관찰한다
+    cfg.lock_interval = 1
+    cfg.unknown_interval = 1
+    cfg.vote_window = 5
+    cfg.blur_threshold = 0.0        # 품질 필터 비활성
+
+    predictor = ReIdPredictor(detector, extractor, matcher, cfg)
+    img = np.zeros((100, 100, 3), dtype=np.uint8)
+    box = BBox(x1=0, y1=0, x2=50, y2=50, track_id=12)
+    detector.predict.return_value = Results(orig_img=img, path="", boxes=[box])
+
+    def step(sim):
+        matcher.match.return_value = MatchResult(cat_id="Nabi", similarity=sim)
+        predictor.inference(img)
+        return predictor.track_state_manager.tracks[12]
+
+    # 창: [0.40]  융합 0.400 -> 임계값 미만
+    assert step(0.40).state == "Unknown"
+
+    # 창: [0.40, 0.90]  융합 0.650 -> 0.90 한 번으로는 Candidate 가 되지 않는다
+    assert step(0.90).state == "Unknown"
+
+    # 창: [0.40, 0.90, 0.90]  융합 0.733 -> Candidate
+    assert step(0.90).state == "Candidate"
+
+    # 창이 [0.40, 0.90 x3] -> 0.775, [0.40, 0.90 x4] -> 0.800. 아직 Lock 아니다
+    assert step(0.90).state == "Candidate"
+    assert step(0.90).state == "Candidate"
+
+    # 창 상한 5를 넘겨 0.40 이 밀려난다. [0.90 x5] 융합 0.900 -> Locked
+    assert step(0.90).state == "Locked"
+
+
+def test_candidate_interval_skips_matching():
+    """Candidate 상태에서는 candidate_interval 만큼 매칭을 건너뛴다."""
+    from reid.models.reid.predict import ReIdPredictor
+    from reid.core.types import Results, BBox, MatchResult
+    from reid.core.config import Config
+    from unittest.mock import MagicMock
+    import numpy as np
+
+    detector, extractor, matcher = MagicMock(), MagicMock(), MagicMock()
+    extractor.store.get_all.return_value = (np.array([]), [])
+    extractor.cfg.imgsz = 384
+    extractor.predict.return_value = np.ones(512)
+    extractor.predict_batch = MagicMock(side_effect=lambda crops: np.ones((len(crops), 512)))
+
+    cfg = Config()
+    cfg.threshold_candidate = 0.70
+    cfg.threshold_lock = 0.85
+    cfg.candidate_interval = 3
     cfg.lock_interval = 5
     cfg.unknown_interval = 1
-    cfg.blur_threshold = 0.0 # disable blur check for test
-    
-    predictor = ReIdPredictor(detector, extractor, matcher, cfg)
-    
-    # Frame 1: Match with sim=0.60 (stays Unknown)
-    box = BBox(x1=0, y1=0, x2=50, y2=50, track_id=12)
-    img = np.zeros((100, 100, 3), dtype=np.uint8)
-    detector.predict.return_value = Results(orig_img=img, path="", boxes=[box])
-    matcher.match.return_value = MatchResult(cat_id="Nabi", similarity=0.60)
-    
-    predictor.inference(img)
-    track_state = predictor.track_state_manager.tracks[12]
-    assert track_state.state == "Unknown"
-    
-    # Frame 2: Match with sim=0.75 (transitions to Candidate)
-    matcher.match.return_value = MatchResult(cat_id="Nabi", similarity=0.75)
-    predictor.inference(img)
-    assert track_state.state == "Candidate"
-    
-    # Frame 3: Candidate cache hit (does not match, candidate_interval is 2)
-    matcher.match.reset_mock()
-    predictor.inference(img)
-    matcher.match.assert_not_called()
-    
-    # Frame 4: Forced re-match on Candidate (sim=0.90 -> transitions to Locked)
-    matcher.match.return_value = MatchResult(cat_id="Nabi", similarity=0.90)
-    predictor.inference(img)
-    assert track_state.state == "Locked"
-    
-    # Frame 5: Locked cache hit
-    matcher.match.reset_mock()
-    predictor.inference(img)
-    matcher.match.assert_not_called()
+    cfg.blur_threshold = 0.0
 
-def test_smart_eviction():
-    from reid.core.tracker import TrackState
-    from reid.core.types import MatchResult
-    import numpy as np
-    
-    state = TrackState(track_id=1)
-    # Fill observations with index 0..9
-    # Set first 7 similarities low (0.5), last 3 similarity higher (0.8) to simulate recent ones
-    for i in range(10):
-        sim = 0.8 if i >= 7 else 0.5
-        state.add_observation(np.ones(512) * i, MatchResult(cat_id="A", similarity=sim))
-        
-    assert len(state.observations) == 10
-    
-    # Insert new observation with similarity 0.7
-    # It should evict one of the 0..6 entries (lowest similarity = 0.5), keeping the recent 3
-    new_emb = np.ones(512) * 99
-    state.add_observation(new_emb, MatchResult(cat_id="A", similarity=0.7))
-    
-    assert len(state.observations) == 10
-    # Verify one entry of similarity 0.5 was evicted, and 0.7 is added
-    similarities = [obs["similarity"] for obs in state.observations]
-    assert 0.7 in similarities
-    assert similarities.count(0.5) == 6
-    assert similarities.count(0.8) == 3
+    predictor = ReIdPredictor(detector, extractor, matcher, cfg)
+    img = np.zeros((100, 100, 3), dtype=np.uint8)
+    box = BBox(x1=0, y1=0, x2=50, y2=50, track_id=21)
+    detector.predict.return_value = Results(orig_img=img, path="", boxes=[box])
+    matcher.match.return_value = MatchResult(cat_id="Nabi", similarity=0.80)
+
+    predictor.inference(img)                                    # 1회차: 매칭 -> Candidate
+    assert predictor.track_state_manager.tracks[21].state == "Candidate"
+    assert matcher.match.call_count == 1
+
+    predictor.inference(img)                                    # 2회차: 캐시 히트
+    predictor.inference(img)                                    # 3회차: 캐시 히트
+    assert matcher.match.call_count == 1
+
+    predictor.inference(img)                                    # 4회차: 간격 도달 -> 재매칭
+    assert matcher.match.call_count == 2
+
 
 def test_new_optimization_configs():
     from reid.core.config import Config
@@ -432,7 +434,8 @@ def test_new_optimization_configs():
     # Assert defaults
     assert hasattr(cfg, "k")
     assert cfg.k == 1
-    assert cfg.use_weighted_mean is True
+    assert cfg.vote_window == 5
+    assert not hasattr(cfg, "use_weighted_mean")
     assert cfg.use_multi_scale_crop is False
     assert cfg.multi_scale_factors == [0.85, 1.0, 1.15]
     assert cfg.use_alignment is False
@@ -459,28 +462,6 @@ def test_preprocessing_functions():
     assert len(crops) == 3
     for crop in crops:
         assert crop.size > 0
-
-def test_tracker_weighted_mean_embedding():
-    from reid.core.tracker import TrackState
-    from reid.core.types import MatchResult
-    import numpy as np
-    
-    state = TrackState(track_id=1)
-    match_res = MatchResult(cat_id="Nabi", similarity=0.85)
-    
-    # Vector 1 (Weight = 10.0), Vector 2 (Weight = 1.0)
-    vec1 = np.array([1.0, 0.0])
-    vec2 = np.array([0.0, 1.0])
-    
-    state.add_observation(vec1, match_res, is_match_run=True, weight=10.0)
-    state.add_observation(vec2, match_res, is_match_run=True, weight=1.0)
-    
-    mean_emb = state.get_mean_embedding(use_weighted=True)
-    # Weighted mean should be closer to vec1
-    expected_weighted = (vec1 * 10.0 + vec2 * 1.0) / 11.0
-    expected_weighted /= np.linalg.norm(expected_weighted)
-    
-    assert np.allclose(mean_emb, expected_weighted)
 
 def test_faiss_knn_voting():
     from reid.models.matcher.faiss import FaissMatcher
@@ -558,3 +539,273 @@ def test_extractor_onnx_export():
 
 
 
+
+
+def test_vote_fusion_sums_similarity():
+    """라벨별 유사도 합이 큰 쪽이 이긴다. faiss 의 kNN voting 과 같은 규칙이다."""
+    import pytest
+    from reid.core.tracker import TrackState
+    from reid.core.types import MatchResult
+
+    state = TrackState(track_id=1, vote_window=5)
+    state.votes.extend([
+        MatchResult(cat_id="A", similarity=0.8),
+        MatchResult(cat_id="A", similarity=0.8),
+        MatchResult(cat_id="B", similarity=0.9),
+    ])
+
+    fused = state.fuse_votes()
+    assert fused.cat_id == "A"                      # 1.6 > 0.9
+    assert fused.similarity == pytest.approx(0.8)   # 해당 라벨의 평균
+    assert fused.is_known is True
+
+
+def test_vote_fusion_unknown_gate():
+    """known 이 절반 미만이면 Unknown 이다. faiss 가 미달 라벨을 뭉개므로 투표시킬 수 없다."""
+    from reid.core.tracker import TrackState
+    from reid.core.types import MatchResult
+
+    state = TrackState(track_id=1, vote_window=5)
+    state.votes.extend([
+        MatchResult(cat_id="A", similarity=0.9),
+        MatchResult(cat_id="A", similarity=0.9),
+        MatchResult(cat_id="Unknown", similarity=0.0, is_known=False),
+        MatchResult(cat_id="Unknown", similarity=0.0, is_known=False),
+        MatchResult(cat_id="Unknown", similarity=0.0, is_known=False),
+    ])
+
+    fused = state.fuse_votes()
+    assert fused.cat_id == "Unknown"
+    assert fused.is_known is False
+
+
+def test_vote_fusion_tie_prefers_recent():
+    """합계가 같으면 창에서 더 최근에 등장한 라벨을 택한다."""
+    from reid.core.tracker import TrackState
+    from reid.core.types import MatchResult
+
+    state = TrackState(track_id=1, vote_window=5)
+    state.votes.extend([
+        MatchResult(cat_id="A", similarity=0.7),
+        MatchResult(cat_id="B", similarity=0.7),
+    ])
+
+    assert state.fuse_votes().cat_id == "B"
+
+
+def test_vote_fusion_empty_window_is_unknown():
+    """창이 비어 있으면 Unknown 이다."""
+    from reid.core.tracker import TrackState
+
+    fused = TrackState(track_id=1).fuse_votes()
+    assert fused.cat_id == "Unknown"
+    assert fused.similarity == 0.0
+    assert fused.is_known is False
+
+
+def test_record_match_promotes_on_agreement():
+    """같은 라벨이 반복되면 평소 경로로 상태가 올라간다."""
+    import numpy as np
+    from reid.core.tracker import TrackState
+    from reid.core.types import MatchResult
+
+    state = TrackState(track_id=1, vote_window=5)
+    emb = np.ones(4, dtype=np.float32)
+    for _ in range(3):
+        state.record_match(emb, MatchResult(cat_id="Nabi", similarity=0.90), 0.70, 0.85, 0.55)
+
+    assert state.committed.cat_id == "Nabi"
+    assert state.state == "Locked"          # 0.90 >= th_lock
+    assert state.frame_count == 3
+    assert np.allclose(state.last_embedding, emb)
+
+
+def test_identity_switch_clears_votes():
+    """현재 프레임 라벨이 표시 라벨과 다르면 창을 비우고 Unknown 으로 강등한다."""
+    import numpy as np
+    from reid.core.tracker import TrackState
+    from reid.core.types import MatchResult
+
+    state = TrackState(track_id=1, vote_window=5)
+    emb = np.ones(4, dtype=np.float32)
+    for _ in range(3):
+        state.record_match(emb, MatchResult(cat_id="Nabi", similarity=0.90), 0.70, 0.85, 0.55)
+
+    state.record_match(emb, MatchResult(cat_id="Mimi", similarity=0.75), 0.70, 0.85, 0.55)
+
+    assert len(state.votes) == 1            # 창이 비워지고 새 결과만 남는다
+    assert state.committed.cat_id == "Mimi"
+    assert state.state == "Unknown"
+
+
+def test_identity_switch_survives_high_similarity():
+    """전환 프레임에서는 update_state 를 건너뛴다.
+
+    창을 비운 직후 committed 는 새 라벨 하나뿐이라 유사도가 th_lock 을 넘을 수 있다.
+    그때 update_state 를 부르면 방금 내린 강등이 같은 프레임에서 되돌아가고,
+    재매칭을 앞당기려던 목적이 무효가 된다.
+    """
+    import numpy as np
+    from reid.core.tracker import TrackState
+    from reid.core.types import MatchResult
+
+    state = TrackState(track_id=1, vote_window=5)
+    emb = np.ones(4, dtype=np.float32)
+    for _ in range(3):
+        state.record_match(emb, MatchResult(cat_id="Nabi", similarity=0.90), 0.70, 0.85, 0.55)
+    assert state.state == "Locked"
+
+    state.record_match(emb, MatchResult(cat_id="Mimi", similarity=0.95), 0.70, 0.85, 0.55)
+
+    assert state.state == "Unknown"         # 0.95 >= th_lock 이어도 강등이 유지된다
+
+
+def test_match_uses_current_frame_embedding():
+    """매칭 입력은 누적 평균이 아니라 그 프레임의 임베딩이어야 한다."""
+    from reid.models.reid.predict import ReIdPredictor
+    from reid.core.types import Results, BBox, MatchResult
+    from reid.core.config import Config
+    from unittest.mock import MagicMock
+    import numpy as np
+
+    detector, extractor, matcher = MagicMock(), MagicMock(), MagicMock()
+    extractor.store.get_all.return_value = (np.array([]), [])
+    extractor.cfg.imgsz = 384
+    extractor.predict.return_value = np.ones(512)
+
+    cfg = Config()
+    cfg.blur_threshold = 0.0        # 품질 필터 비활성
+    cfg.candidate_interval = 1      # 매 프레임 재매칭
+    cfg.lock_interval = 1
+    cfg.unknown_interval = 1
+
+    predictor = ReIdPredictor(detector, extractor, matcher, cfg)
+
+    e1 = np.zeros(512); e1[0] = 1.0     # 프레임 1 임베딩
+    e2 = np.zeros(512); e2[1] = 1.0     # 프레임 2 임베딩 — 직교
+    extractor.predict_batch = MagicMock(side_effect=[np.array([e1]), np.array([e2])])
+    matcher.match.return_value = MatchResult(cat_id="Nabi", similarity=0.90)
+
+    img = np.zeros((200, 200, 3), dtype=np.uint8)
+    box = BBox(x1=0, y1=0, x2=100, y2=100, track_id=5)
+    detector.predict.return_value = Results(orig_img=img, path="", boxes=[box])
+
+    predictor.inference(img)
+    predictor.inference(img)
+
+    # 누적 평균이었다면 두 번째 호출 인자는 (e1+e2)/sqrt(2) 였을 것이다
+    second_arg = matcher.match.call_args_list[1][0][0]
+    assert np.allclose(second_arg, e2)
+
+
+def test_cache_hit_returns_committed():
+    """매칭이 안 도는 프레임은 융합된 표시 라벨을 그대로 돌려준다."""
+    from reid.models.reid.predict import ReIdPredictor
+    from reid.core.types import Results, BBox, MatchResult
+    from reid.core.config import Config
+    from unittest.mock import MagicMock
+    import numpy as np
+
+    detector, extractor, matcher = MagicMock(), MagicMock(), MagicMock()
+    extractor.store.get_all.return_value = (np.array([]), [])
+    extractor.cfg.imgsz = 384
+    extractor.predict.return_value = np.ones(512)
+    extractor.predict_batch = MagicMock(side_effect=lambda crops: np.ones((len(crops), 512)))
+
+    cfg = Config()
+    cfg.blur_threshold = 0.0
+    cfg.lock_interval = 60          # 한 번 Locked 되면 오래 캐시한다
+    predictor = ReIdPredictor(detector, extractor, matcher, cfg)
+
+    img = np.zeros((200, 200, 3), dtype=np.uint8)
+    box = BBox(x1=0, y1=0, x2=100, y2=100, track_id=7)
+    detector.predict.return_value = Results(orig_img=img, path="", boxes=[box])
+    matcher.match.return_value = MatchResult(cat_id="Nabi", similarity=0.95)
+
+    predictor.inference(img)                        # 1회차: 매칭 실행 -> Locked
+    state = predictor.track_state_manager.tracks[7]
+    assert state.state == "Locked"
+
+    matcher.match.reset_mock()
+    res = predictor.inference(img)                  # 2회차: 캐시 히트
+    matcher.match.assert_not_called()
+    assert res.match_results[0] is state.committed
+
+
+def test_ensure_creates_with_manager_vote_window():
+    """트랙 생성은 매니저의 책임이다. vote_window 도 매니저가 안다."""
+    from reid.core.tracker import TrackStateManager
+
+    manager = TrackStateManager(max_tracks=10, vote_window=3)
+    state = manager.ensure(7)
+
+    assert state.track_id == 7
+    assert state.votes.maxlen == 3
+    assert manager.ensure(7) is state          # 두 번째 호출은 같은 객체를 준다
+
+
+def test_ensure_refreshes_lru_for_active_track():
+    """매칭이 계속 도는 활성 트랙이 '가장 오래 안 쓴 트랙'으로 축출되면 안 된다.
+
+    변경 전에는 ensure 경로가 LRU 순서를 갱신하지 않아, 캐시 히트가 아닌
+    매칭 경로만 타는 트랙은 아무리 활성이어도 축출 후보로 남았다.
+    """
+    from reid.core.tracker import TrackStateManager
+
+    manager = TrackStateManager(max_tracks=2, vote_window=5)
+    manager.ensure(1)
+    manager.ensure(2)
+    manager.ensure(1)          # 트랙 1을 다시 만졌다 -> 최근 사용
+    manager.ensure(3)          # 용량 초과 -> 가장 오래된 트랙 2가 축출되어야 한다
+
+    assert set(manager.tracks) == {1, 3}
+
+
+def test_update_track_delegates_to_ensure():
+    """update_track 은 ensure + record_match 다. 생성·축출 로직을 따로 갖지 않는다."""
+    from unittest.mock import patch
+    from reid.core.tracker import TrackStateManager
+    from reid.core.types import MatchResult
+    import numpy as np
+
+    manager = TrackStateManager(max_tracks=5, vote_window=5)
+    with patch.object(TrackStateManager, "ensure", wraps=manager.ensure) as spy:
+        manager.update_track(4, np.ones(8), MatchResult(cat_id="Nabi", similarity=0.9),
+                             0.70, 0.85, 0.55)
+        spy.assert_called_once_with(4)
+    assert manager.tracks[4].committed.cat_id == "Nabi"
+
+
+def test_identity_switch_is_logged():
+    """개체 교체는 DEBUG 로그로 남는다. 진단 때 가장 필요한 사건이다."""
+    from unittest.mock import patch
+    from reid.core.tracker import TrackState
+    from reid.core.types import MatchResult
+    import numpy as np
+
+    state = TrackState(track_id=9, vote_window=5)
+    emb = np.ones(4, dtype=np.float32)
+    for _ in range(3):
+        state.record_match(emb, MatchResult(cat_id="Nabi", similarity=0.90), 0.70, 0.85, 0.55)
+
+    with patch("reid.core.tracker.LOGGER") as mock_logger:
+        state.record_match(emb, MatchResult(cat_id="Mimi", similarity=0.90), 0.70, 0.85, 0.55)
+
+    logged = " ".join(str(c) for c in mock_logger.debug.call_args_list)
+    assert "Nabi" in logged and "Mimi" in logged
+    assert "switch" in logged.lower()
+
+
+def test_track_lifecycle_is_logged():
+    """트랙 생성과 축출도 DEBUG 로그로 남는다."""
+    from unittest.mock import patch
+    from reid.core.tracker import TrackStateManager
+
+    manager = TrackStateManager(max_tracks=1, vote_window=5)
+    with patch("reid.core.tracker.LOGGER") as mock_logger:
+        manager.ensure(1)
+        manager.ensure(2)      # 용량 1 -> 트랙 1 축출
+
+    logged = " ".join(str(c) for c in mock_logger.debug.call_args_list)
+    assert "creat" in logged.lower()
+    assert "evict" in logged.lower()
