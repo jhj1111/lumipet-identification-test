@@ -1,7 +1,5 @@
-import time
-from typing import Any, Optional
+from typing import Any, List, Optional, Tuple
 import numpy as np
-import cv2
 from reid.engine.predictor import BasePredictor
 from reid.core.types import Results, MatchResult
 from reid.core.tracker import TrackStateManager, TrackState
@@ -20,7 +18,10 @@ class ReIdPredictor(BasePredictor):
         self.extractor_predictor = extractor.predict
         self.matcher = matcher
         max_tracks = getattr(self.cfg, "max_tracks", 1000)
-        self.track_state_manager = TrackStateManager(max_tracks=max_tracks)
+        self.vote_window = getattr(self.cfg, "vote_window", 5)
+        self.track_state_manager = TrackStateManager(
+            max_tracks=max_tracks, vote_window=self.vote_window
+        )
         
         # Instantiate Quality Filter
         self.quality_filter = ImageQualityFilter(
@@ -63,63 +64,60 @@ class ReIdPredictor(BasePredictor):
         """Reset the track state cache."""
         self.track_state_manager.tracks.clear()
 
+    def _cached_result(self, track_id: Optional[int]) -> Tuple[MatchResult, np.ndarray]:
+        """캐시된 표시 라벨과 마지막 프레임 임베딩. 없으면 Unknown 과 영벡터."""
+        cached = self.track_state_manager.tracks.get(track_id) if track_id is not None else None
+        if cached is not None and cached.committed is not None and cached.last_embedding is not None:
+            return cached.committed, cached.last_embedding
+        return (
+            MatchResult(cat_id="Unknown", similarity=0.0, is_known=False),
+            np.zeros(self.extractor_dim, dtype=np.float32),
+        )
+
     def preprocess(self, im: Any) -> Any:
         return im
 
-    def inference(self, im: Any) -> Results:
-        """Detect bounding boxes, crop and filter by quality, then apply state-machine Re-ID in batch."""
-        with self.profiler.profile("detection"):
-            # 검출기에는 프레임(ndarray)만 넘어가므로 영상인지 알 수 없다. 직접 알려준다.
-            results = self.detector_predictor(im, streaming=self.streaming)
-        img_pixels = results.orig_img
-        
-        n_boxes = len(results.boxes)
-        box_match_results = [None] * n_boxes
-        box_embeddings = [None] * n_boxes
-        
-        # Pass 1: Collect crops needing extraction
-        needs_extraction = []  # List of: (idx, crops_list, track_id, state_obj)
-        
+    def _plan_extraction(
+        self,
+        results: Results,
+        img_pixels: Any,
+        box_match_results: List[Optional[MatchResult]],
+        box_embeddings: List[Optional[np.ndarray]],
+    ) -> List[Tuple[int, List[np.ndarray], Optional[int], Optional[TrackState]]]:
+        """품질과 재매칭 주기를 보고 추출이 필요한 박스만 골라낸다.
+
+        추출이 불필요한 박스(품질 미달 · 캐시 히트)는 여기서 결과를 채우고 빠진다.
+        """
+        needs_extraction = []
+
         for idx, box in enumerate(results.boxes):
             track_id = box.track_id
             crop = box.crop(img_pixels)
-            
+
             with self.profiler.profile("quality_filter"):
                 is_valid = self.quality_filter.is_valid(crop)
-                
+
             if not is_valid:
-                cached = self.track_state_manager.tracks.get(track_id) if track_id is not None else None
-                if cached is not None and cached.match_result is not None:
-                    box_match_results[idx] = cached.match_result
-                    box_embeddings[idx] = cached.get_mean_embedding(use_weighted=getattr(self.cfg, "use_weighted_mean", True))
-                else:
-                    box_match_results[idx] = MatchResult(cat_id="Unknown", similarity=0.0, is_known=False)
-                    box_embeddings[idx] = np.zeros(self.extractor_dim, dtype=np.float32)
+                box_match_results[idx], box_embeddings[idx] = self._cached_result(track_id)
                 continue
-            
+
             # Moments Alignment
             if getattr(self.cfg, "use_alignment", True):
                 crop = align_crop(crop, method=getattr(self.cfg, "alignment_method", "moments"))
-                
+
             # State Machine Scheduling Check
             run_matching = True
             state_obj = None
             if track_id is not None:
-                if track_id not in self.track_state_manager.tracks:
-                    if len(self.track_state_manager.tracks) >= self.track_state_manager.max_tracks:
-                        first_key = next(iter(self.track_state_manager.tracks))
-                        self.track_state_manager.tracks.pop(first_key)
-                    self.track_state_manager.tracks[track_id] = TrackState(track_id)
-                state_obj = self.track_state_manager.tracks[track_id]
+                state_obj = self.track_state_manager.ensure(track_id)
                 run_matching = state_obj.should_match(self.candidate_interval, self.lock_interval, self.unknown_interval)
-            
-            if not run_matching and state_obj is not None and state_obj.match_result is not None:
-                self.track_state_manager.get_match(track_id, use_weighted=getattr(self.cfg, "use_weighted_mean", True))
-                box_match_results[idx] = state_obj.match_result
-                box_embeddings[idx] = state_obj.get_mean_embedding(use_weighted=getattr(self.cfg, "use_weighted_mean", True))
-                state_obj.frame_count += 1
+
+            if not run_matching and state_obj is not None and state_obj.committed is not None:
+                self.track_state_manager.get_match(track_id)      # LRU 순서 갱신
+                box_match_results[idx], box_embeddings[idx] = self._cached_result(track_id)
+                state_obj.frame_count += 1                        # 캐시 프레임도 주기에 센다
                 continue
-                
+
             # Multi-scale crops generation
             if getattr(self.cfg, "use_multi_scale_crop", True):
                 factors = getattr(self.cfg, "multi_scale_factors", [0.85, 1.0, 1.15])
@@ -128,89 +126,91 @@ class ReIdPredictor(BasePredictor):
                     crops_to_extract = [align_crop(c, method=getattr(self.cfg, "alignment_method", "moments")) for c in crops_to_extract]
             else:
                 crops_to_extract = [crop]
-                
+
             needs_extraction.append((idx, crops_to_extract, track_id, state_obj))
-            
-        # Pass 2: Execute batch extraction and matching
+
+        return needs_extraction
+
+    def _extract_batch(
+        self,
+        needs_extraction: List[Tuple[int, List[np.ndarray], Optional[int], Optional[TrackState]]],
+    ) -> Tuple[np.ndarray, List[int]]:
+        """박스마다 다른 개수의 크롭을 한 배치로 평탄화해 추출한다."""
+        flat_crops = []
+        crop_counts = []
+        for _, crops_list, _, _ in needs_extraction:
+            flat_crops.extend(crops_list)
+            crop_counts.append(len(crops_list))
+
+        with self.profiler.profile("extractor"):
+            flat_embeddings = self.extractor.predict_batch(flat_crops)
+
+        return flat_embeddings, crop_counts
+
+    def _resolve_matches(
+        self,
+        needs_extraction: List[Tuple[int, List[np.ndarray], Optional[int], Optional[TrackState]]],
+        flat_embeddings: np.ndarray,
+        crop_counts: List[int],
+        box_match_results: List[Optional[MatchResult]],
+        box_embeddings: List[Optional[np.ndarray]],
+    ) -> None:
+        """배치 결과를 박스별로 되돌리고, 그 프레임 임베딩으로 매칭한다."""
+        curr_offset = 0
+        for i, (idx, _crops_list, _track_id, state_obj) in enumerate(needs_extraction):
+            count = crop_counts[i]
+            box_embs = flat_embeddings[curr_offset : curr_offset + count]
+            curr_offset += count
+
+            # Mean pooling over multiple scales
+            embedding = np.mean(box_embs, axis=0)
+            norm = np.linalg.norm(embedding)
+            if norm > 1e-6:
+                embedding = embedding / norm
+
+            # 매칭 입력은 그 프레임의 임베딩이다. 트랙 이력은 임베딩이 아니라
+            # 매칭 결과로 누적되므로 개체가 바뀌어도 입력이 오염되지 않는다.
+            with self.profiler.profile("matcher"):
+                match_res = self.matcher.match(embedding)
+
+            if state_obj is not None:
+                state_obj.record_match(
+                    embedding,
+                    match_res,
+                    self.th_candidate,
+                    self.th_lock,
+                    self.th_hysteresis,
+                )
+                match_res = state_obj.committed
+
+            box_match_results[idx] = match_res
+            box_embeddings[idx] = embedding
+
+    def inference(self, im: Any) -> Results:
+        """검출 → 품질·스케줄 판정 → 배치 추출 → 매칭."""
+        with self.profiler.profile("detection"):
+            # 검출기에는 프레임(ndarray)만 넘어가므로 영상인지 알 수 없다. 직접 알려준다.
+            results = self.detector_predictor(im, streaming=self.streaming)
+        img_pixels = results.orig_img
+
+        n_boxes = len(results.boxes)
+        box_match_results: List[Optional[MatchResult]] = [None] * n_boxes
+        box_embeddings: List[Optional[np.ndarray]] = [None] * n_boxes
+
+        needs_extraction = self._plan_extraction(
+            results, img_pixels, box_match_results, box_embeddings
+        )
         if needs_extraction:
-            # Flatten list of crops for batch prediction
-            flat_crops = []
-            crop_counts = []
-            for item in needs_extraction:
-                flat_crops.extend(item[1])
-                crop_counts.append(len(item[1]))
-                
-            with self.profiler.profile("extractor"):
-                flat_embeddings = self.extractor.predict_batch(flat_crops)
-                
-            # Unflatten and average embeddings per box
-            curr_offset = 0
-            for i, (idx, crops_list, track_id, state_obj) in enumerate(needs_extraction):
-                count = crop_counts[i]
-                box_embs = flat_embeddings[curr_offset : curr_offset + count]
-                curr_offset += count
-                
-                # Mean pooling over multiple scales
-                embedding = np.mean(box_embs, axis=0)
-                norm = np.linalg.norm(embedding)
-                if norm > 1e-6:
-                    embedding = embedding / norm
-                    
-                # Aggregate mean embedding (with history)
-                historical_embs = [obs["embedding"] for obs in state_obj.observations] if state_obj is not None else []
-                
-                # Check if weighted mean embedding is enabled
-                use_weighted = getattr(self.cfg, "use_weighted_mean", True)
-                if use_weighted and state_obj is not None and len(state_obj.observations) > 0:
-                    historical_weights = [obs.get("weight", 1.0) for obs in state_obj.observations]
-                    
-                    # Calculate current frame quality score as weight (blur_score * area)
-                    h_b, w_b = crops_list[0].shape[:2]
-                    gray = cv2.cvtColor(crops_list[0], cv2.COLOR_BGR2GRAY)
-                    blur_score = float(cv2.Laplacian(gray, cv2.CV_64F).var())
-                    curr_weight = max(1e-3, blur_score * (w_b * h_b))
-                    
-                    all_embs = historical_embs + [embedding]
-                    all_weights = historical_weights + [curr_weight]
-                    
-                    weighted_sum = sum(e * w for e, w in zip(all_embs, all_weights))
-                    mean_emb = weighted_sum / sum(all_weights)
-                    norm_w = np.linalg.norm(mean_emb)
-                    if norm_w > 1e-6:
-                        mean_emb = mean_emb / norm_w
-                else:
-                    # Unweighted fallback
-                    all_embs = historical_embs + [embedding]
-                    mean_emb = np.mean(all_embs, axis=0)
-                    norm_u = np.linalg.norm(mean_emb)
-                    if norm_u > 1e-6:
-                        mean_emb = mean_emb / norm_u
-                        
-                # Match
-                with self.profiler.profile("matcher"):
-                    match_res = self.matcher.match(mean_emb)
-                    
-                # State transition
-                if state_obj is not None:
-                    state_obj.update_state(match_res.similarity, self.th_candidate, self.th_lock, self.th_hysteresis)
-                    
-                    # Save current observation with weight info
-                    obs_weight = 1.0
-                    if use_weighted:
-                        h_b, w_b = crops_list[0].shape[:2]
-                        gray = cv2.cvtColor(crops_list[0], cv2.COLOR_BGR2GRAY)
-                        blur_score = float(cv2.Laplacian(gray, cv2.CV_64F).var())
-                        obs_weight = max(1e-3, blur_score * (w_b * h_b))
-                        
-                    state_obj.add_observation(embedding, match_res, is_match_run=True, weight=obs_weight)
-                    
-                box_match_results[idx] = match_res
-                box_embeddings[idx] = mean_emb
-            
+            flat_embeddings, crop_counts = self._extract_batch(needs_extraction)
+            self._resolve_matches(
+                needs_extraction, flat_embeddings, crop_counts,
+                box_match_results, box_embeddings,
+            )
+
         results.match_results = box_match_results
         if any(emb is not None for emb in box_embeddings):
             results.embeddings = np.vstack(box_embeddings)
-            
+
         return results
 
     def postprocess(self, preds: Any, img: Any, orig_img: Any) -> Results:
