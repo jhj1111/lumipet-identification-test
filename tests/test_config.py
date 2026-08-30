@@ -59,6 +59,22 @@ def test_extractor_defaults_are_mega_descriptor():
     assert cfg.engine_extractor == "weights/mega_descriptor.engine"
 
 
+def test_registration_quality_settings_reach_config():
+    """default.yaml 의 reg_* 값이 Config 필드로 실제 전달되어야 한다.
+
+    Config.load 는 hasattr 로 미지의 키를 버리므로, 필드가 없으면 YAML 값이
+    조용히 무시되고 호출부(extractor/model.py)의 getattr 기본값만 쓰인다.
+    """
+    default_yaml = Path(__file__).parent.parent / "reid" / "cfg" / "default.yaml"
+    cfg = Config.load(str(default_yaml))
+    assert cfg.reg_blur_threshold == 30.0
+    assert cfg.reg_min_crop_size == 64
+    assert cfg.reg_min_det_conf == 0.60
+
+    overridden = Config.load(str(default_yaml), args=["reg_min_crop_size=128"])
+    assert overridden.reg_min_crop_size == 128
+
+
 def test_cli_list_parsing_splits_on_comma():
     """리스트 기본값 필드에 콤마 문자열을 주면 원소 타입으로 변환되어야 한다."""
     cfg = Config.load(yaml_path=None, args=["multi_scale_factors=0.9,1.0,1.1"])
@@ -97,17 +113,29 @@ def test_training_defaults():
     assert cfg.run_root == "results/train"
 
 
-def test_registration_quality_settings_reach_config():
-    """default.yaml 의 reg_* 값이 Config 필드로 실제 전달되어야 한다.
+def test_default_yaml_mirrors_config_dataclass():
+    """default.yaml 과 Config 데이터클래스가 키·순서·값까지 일치해야 한다.
 
-    Config.load 는 hasattr 로 미지의 키를 버리므로, 필드가 없으면 YAML 값이
-    조용히 무시되고 호출부(extractor/model.py)의 getattr 기본값만 쓰인다.
+    Config.load 는 hasattr 로 미지의 키를 조용히 버리므로, YAML 에만 있는 키는
+    설정해도 아무 일이 일어나지 않는다. 반대로 YAML 에 빠진 키는 config.yaml 이
+    없는 환경에서 폴백 값을 문서화하지 못한다. 두 방향 모두 검사한다.
     """
-    default_yaml = Path(__file__).parent.parent / "reid" / "cfg" / "default.yaml"
-    cfg = Config.load(str(default_yaml))
-    assert cfg.reg_blur_threshold == 30.0
-    assert cfg.reg_min_crop_size == 64
-    assert cfg.reg_min_det_conf == 0.60
+    import dataclasses
+    import yaml as _yaml
 
-    overridden = Config.load(str(default_yaml), args=["reg_min_crop_size=128"])
-    assert overridden.reg_min_crop_size == 128
+    cli_only = {"mode", "source", "label", "skip_detector"}
+    fields = [f.name for f in dataclasses.fields(Config)]
+    expected = [f for f in fields if f not in cli_only]
+
+    default_yaml = Path(__file__).parent.parent / "reid" / "cfg" / "default.yaml"
+    with open(default_yaml) as f:
+        data = _yaml.safe_load(f)
+    keys = list(data)
+
+    assert set(keys) - set(fields) == set(), "YAML 에만 있는 키는 무시된다"
+    assert set(expected) - set(keys) == set(), "Config 필드가 YAML 에 빠졌다"
+    assert keys == expected, "YAML 키 순서를 Config 필드 순서와 맞춘다"
+
+    defaults = Config()
+    mismatched = {k: (data[k], getattr(defaults, k)) for k in keys if data[k] != getattr(defaults, k)}
+    assert not mismatched, f"YAML 값과 데이터클래스 기본값이 다르다: {mismatched}"

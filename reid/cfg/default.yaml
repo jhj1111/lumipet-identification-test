@@ -1,18 +1,31 @@
 # Default configuration for Lumipet Re-ID
+#
+# 이 파일은 프로젝트 루트에 config.yaml 이 없을 때 쓰이는 폴백이며,
+# reid/core/config.py 의 Config 데이터클래스와 같은 순서로 유지한다.
+# 기본값을 바꿀 때는 반드시 양쪽을 함께 고친다.
 
-# Model Weights
+# =====================================================================
+# 자주 바꾸는 값 (실험마다 손대는 것들)
+# =====================================================================
 detector_weights: "weights/yolo26n.pt"
 extractor_weights: "weights/mega_descriptor.pth"
+db_path: "embeddings/db.npz"
+dataset_path: "datasets/"     # 콤마로 여러 루트 지정 가능
 
-# Model Settings
+# =====================================================================
+# 모델
+# =====================================================================
 model_name: "hf-hub:BVRA/MegaDescriptor-L-384"
-extractor_type: "mega_descriptor"  # backbone label (metadata only)
+extractor_type: "mega_descriptor"   # backbone label (metadata only)
 imgsz: 384
 conf: 0.25
+iou: 0.45
 
-# Re-ID Settings
-matcher_type: "faiss"  # "faiss" or "knn"
-matcher_index_type: "flat"  # "flat", "ivfflat", or "hnsw"
+# =====================================================================
+# 매칭 (Re-ID)
+# =====================================================================
+matcher_type: "faiss"          # "faiss" or "knn"
+matcher_index_type: "flat"     # "flat", "ivfflat", or "hnsw"
 faiss_nlist: 32
 faiss_nprobe: 4
 faiss_hnsw_m: 32
@@ -22,17 +35,9 @@ k: 1
 # 개체별 매칭 임계값 = inter + ratio x (intra - inter). 개체 2마리로 잡은 잠정치.
 identity_threshold_ratio: 0.8
 
-# Preprocessing & Augmentations
-use_multi_scale_crop: False
-multi_scale_factors: [0.85, 1.0, 1.15]
-use_alignment: False
-alignment_method: "moments"
-
-# Model Acceleration
-use_onnx: False
-use_tensorrt: False
-yolo_fp16: False
-
+# =====================================================================
+# 트래킹 상태 머신
+# =====================================================================
 threshold_candidate: 0.70
 threshold_lock: 0.85
 threshold_hysteresis: 0.55
@@ -40,34 +45,37 @@ candidate_interval: 20
 lock_interval: 60
 unknown_interval: 10
 vote_window: 5      # 트랙 라벨 투표 창(매칭 횟수). 개체 교체 전환 지연 예산이다
+
+# =====================================================================
+# 입력 품질 필터 (추론 경로)
+# =====================================================================
 min_bbox_width: 32
 min_bbox_height: 32
 blur_threshold: 10.0
 
-# Registration Quality Settings (Strict Gate)
+# =====================================================================
+# 등록 품질 게이트 (register 경로, Strict Gate)
+# =====================================================================
 reg_blur_threshold: 30.0
 reg_min_crop_size: 64
 reg_min_det_conf: 0.60
 
-# DB Paths
-db_path: "embeddings/db.npz"
-#dataset_path: "datasets/"
+# =====================================================================
+# 전처리 · 증강
+# =====================================================================
+use_multi_scale_crop: False
+multi_scale_factors: [0.85, 1.0, 1.15]
+use_alignment: False
+alignment_method: "moments"
 
-# Device & Run Settings
-dev: False
-show: True
-tracker: "cfg/trackers/fasttrack.yaml"
-device: "cuda"  # set to "cpu" if no GPU
-fp16: True
-save_path: null
-verbose: "INFO" # Logging level: "INFO", "DEBUG", "WARNING", "ERROR", or boolean (True/False)
-log_file: null  # Optional file path to save logs (e.g. "logs/reid.log")
-
-# Train, Val Settings
+# =====================================================================
+# 학습 · 검증
+# =====================================================================
 batch_size: 32
 test_size: 0.2
-lr: 0.00005
 epochs: 5
+lr: 0.00005
+optimizer: "AdamW"
 weight_decay: 0.05
 arcface_margin: 0.35
 arcface_scale: 64.0
@@ -88,7 +96,30 @@ augment: "medium"      # "none", "light", "medium", or "strong"
 openset_ratio: 0.1
 openset_known_ratio: 0.7
 far_targets: [0.01, 0.001]
-val_bootstrap: 500   # val 지표의 개체 부트스트랩 횟수. 0 이면 구간을 내지 않는다
+val_bootstrap: 500     # val 지표의 개체 부트스트랩 횟수. 0 이면 구간을 내지 않는다
 name: ""
 log_interval: 50
 run_root: "results/train"
+
+# =====================================================================
+# 실행 환경
+# =====================================================================
+device: "cuda"         # set to "cpu" if no GPU
+fp16: True
+tracker: "cfg/trackers/fasttrack.yaml"
+show: True
+dev: False
+save: False
+save_path: null
+verbose: "INFO"        # "INFO" | "DEBUG" | "WARNING" | "ERROR" | bool
+log_file: null         # Optional file path to save logs (e.g. "logs/reid.log")
+
+# =====================================================================
+# 추론 가속
+# ONNX/TensorRT 경로는 위 가중치 경로에서 확장자만 바꿔 파생한다.
+#   weights/yolo26n.pt -> weights/yolo26n.onnx / .engine
+# 별도 경로 설정은 없다 (cfg.onnx_extractor 등 읽기 전용 프로퍼티).
+# =====================================================================
+use_onnx: False
+use_tensorrt: False
+yolo_fp16: False
