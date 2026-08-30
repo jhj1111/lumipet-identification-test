@@ -60,6 +60,11 @@ class Config:
     min_bbox_height: int = 32
     blur_threshold: float = 10.0
 
+    # Registration Quality Gate (Strict Gate)
+    reg_blur_threshold: float = 30.0
+    reg_min_crop_size: int = 64
+    reg_min_det_conf: float = 0.60
+
     # Train, Val Settings
     batch_size: int = 32
     test_size: float = 0.2

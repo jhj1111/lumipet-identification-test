@@ -71,3 +71,19 @@ def test_training_defaults():
     assert cfg.far_targets == [0.01, 0.001]
     assert cfg.name == "" and cfg.log_interval == 50
     assert cfg.run_root == "results/train"
+
+
+def test_registration_quality_settings_reach_config():
+    """default.yaml 의 reg_* 값이 Config 필드로 실제 전달되어야 한다.
+
+    Config.load 는 hasattr 로 미지의 키를 버리므로, 필드가 없으면 YAML 값이
+    조용히 무시되고 호출부(extractor/model.py)의 getattr 기본값만 쓰인다.
+    """
+    default_yaml = Path(__file__).parent.parent / "reid" / "cfg" / "default.yaml"
+    cfg = Config.load(str(default_yaml))
+    assert cfg.reg_blur_threshold == 30.0
+    assert cfg.reg_min_crop_size == 64
+    assert cfg.reg_min_det_conf == 0.60
+
+    overridden = Config.load(str(default_yaml), args=["reg_min_crop_size=128"])
+    assert overridden.reg_min_crop_size == 128
