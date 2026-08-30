@@ -508,14 +508,13 @@ def test_extractor_onnx_export():
         temp_onnx_path = f.name
     
     try:
-        cfg.onnx_extractor_path = temp_onnx_path
-        
-        # Initialize extractor using factory function
+        # 목적지는 export() 인자로 직접 준다. cfg 의 가속 경로는 가중치 경로에서
+        # 파생되는 읽기 전용 프로퍼티라 여기에 임시 경로를 꽂을 수 없다.
         from reid.container import build_extractor
         extractor = build_extractor(cfg)
-        
-        # Run export
-        exported_file = extractor.export()
+
+        exported_file = extractor.export(temp_onnx_path)
+        assert exported_file == temp_onnx_path
         assert os.path.exists(exported_file)
         
         # Load model and verify dynamic axes & metadata
@@ -528,8 +527,10 @@ def test_extractor_onnx_export():
         assert "imgsz" in metadata_keys
         assert "extractor_type" in metadata_keys
     finally:
-        if os.path.exists(temp_onnx_path):
-            os.unlink(temp_onnx_path)
+        # 큰 모델은 가중치를 .onnx.data 사이드카로 분리해 내보낸다. 둘 다 지운다.
+        for leftover in (temp_onnx_path, temp_onnx_path + ".data"):
+            if os.path.exists(leftover):
+                os.unlink(leftover)
 
 
 

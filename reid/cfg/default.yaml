@@ -32,10 +32,6 @@ alignment_method: "moments"
 use_onnx: False
 use_tensorrt: False
 yolo_fp16: False
-onnx_detector_path: "weights/yolo26n.onnx"
-onnx_extractor_path: "weights/mega_descriptor.onnx"
-engine_detector_path: "weights/yolo26n.engine"
-engine_extractor_path: "weights/mega_descriptor.engine"
 
 threshold_candidate: 0.70
 threshold_lock: 0.85

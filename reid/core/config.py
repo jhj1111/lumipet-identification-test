@@ -41,10 +41,6 @@ class Config:
     use_onnx: bool = False
     use_tensorrt: bool = False
     yolo_fp16: bool = False
-    onnx_detector_path: str = "weights/yolo26n.onnx"
-    onnx_extractor_path: str = "weights/mega_descriptor.onnx"
-    engine_detector_path: str = "weights/yolo26n.engine"
-    engine_extractor_path: str = "weights/mega_descriptor.engine"
     
     # Tracking & Hysteresis Settings
     threshold_candidate: float = 0.70
@@ -203,38 +199,22 @@ class Config:
     @property
     def onnx_detector(self) -> str:
         from reid.utils import get_accelerated_model_path
-        return get_accelerated_model_path(
-            self.detector_weights,
-            ".onnx",
-            getattr(self, "onnx_detector_path", None)
-        )
+        return get_accelerated_model_path(self.detector_weights, ".onnx")
 
     @property
     def engine_detector(self) -> str:
         from reid.utils import get_accelerated_model_path
-        return get_accelerated_model_path(
-            self.detector_weights,
-            ".engine",
-            getattr(self, "engine_detector_path", None)
-        )
+        return get_accelerated_model_path(self.detector_weights, ".engine")
 
     @property
     def onnx_extractor(self) -> str:
         from reid.utils import get_accelerated_model_path
-        return get_accelerated_model_path(
-            self.extractor_weights,
-            ".onnx",
-            getattr(self, "onnx_extractor_path", None)
-        )
+        return get_accelerated_model_path(self.extractor_weights, ".onnx")
 
     @property
     def engine_extractor(self) -> str:
         from reid.utils import get_accelerated_model_path
-        return get_accelerated_model_path(
-            self.extractor_weights,
-            ".engine",
-            getattr(self, "engine_extractor_path", None)
-        )
+        return get_accelerated_model_path(self.extractor_weights, ".engine")
 
 
 _config = None
