@@ -22,22 +22,24 @@ def test_config_load_default_yaml():
     assert cfg.yolo_fp16 is False
     assert cfg.detector_weights == "weights/yolo26n.pt"
 
-def test_config_properties():
-    cfg = Config(use_onnx=True, use_tensorrt=False)
-    assert cfg.onnx_detector.endswith("weights/yolo26n.onnx")
-    assert cfg.onnx_extractor.endswith("weights/mega_descriptor.onnx")
+def test_removed_acceleration_settings():
+    """확장자가 백엔드를 정하므로 가속 플래그와 경로 프로퍼티는 존재하지 않는다."""
+    cfg = Config()
+    for name in ("use_onnx", "use_tensorrt",
+                 "onnx_detector", "engine_detector", "engine_extractor"):
+        assert not hasattr(cfg, name), f"{name} 는 삭제 대상이다"
+
+
+def test_onnx_extractor_property_survives():
+    """export() 의 기본 출력 경로로 계속 쓰인다."""
+    cfg = Config(extractor_weights="weights/custom_ext.pth")
+    assert cfg.onnx_extractor == "weights/custom_ext.onnx"
 
 
 def test_accelerated_paths_derive_from_weights():
     """가속 모델 경로는 별도 설정 없이 가중치 경로의 확장자만 바꿔 얻는다."""
-    cfg = Config(
-        detector_weights="weights/custom_det.pt",
-        extractor_weights="weights/custom_ext.pth",
-    )
-    assert cfg.onnx_detector == "weights/custom_det.onnx"
-    assert cfg.engine_detector == "weights/custom_det.engine"
+    cfg = Config(extractor_weights="weights/custom_ext.pth")
     assert cfg.onnx_extractor == "weights/custom_ext.onnx"
-    assert cfg.engine_extractor == "weights/custom_ext.engine"
 
 
 def test_accelerated_path_overrides_are_removed():
@@ -56,7 +58,7 @@ def test_extractor_defaults_are_mega_descriptor():
     cfg = Config()
     assert cfg.extractor_type == "mega_descriptor"
     assert cfg.extractor_weights == "weights/mega_descriptor.pth"
-    assert cfg.engine_extractor == "weights/mega_descriptor.engine"
+    assert cfg.onnx_extractor == "weights/mega_descriptor.onnx"
 
 
 def test_registration_quality_settings_reach_config():

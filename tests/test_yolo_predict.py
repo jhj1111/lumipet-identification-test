@@ -5,10 +5,9 @@ from lumipet.core.config import Config
 from lumipet.models.yolo.detect.predict import YoloPredictor
 
 def test_yolo_predictor_config_init():
-    cfg = Config(yolo_fp16=True, use_onnx=False)
+    cfg = Config(yolo_fp16=True)
     predictor = YoloPredictor(config=cfg)
     assert getattr(predictor.cfg, "yolo_fp16", False) is True
-    assert getattr(predictor.cfg, "use_onnx", False) is False
 
 def test_yolo_predictor_postprocess():
     predictor = YoloPredictor(config=Config())

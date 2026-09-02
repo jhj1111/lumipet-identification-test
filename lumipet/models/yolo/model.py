@@ -21,17 +21,8 @@ class YoloModel(BaseModel):
         self.model = YOLO(weights)
 
     def _get_predictor(self, **kwargs):
-        # Determine path based on config acceleration settings
-        model_path = self.model_path
-        if getattr(self.cfg, "use_tensorrt", False):
-            model_path = self.cfg.engine_detector
-        elif getattr(self.cfg, "use_onnx", False):
-            model_path = self.cfg.onnx_detector
-            
-        if model_path != self.model_path:
-            # Re-load YOLO model with ONNX/TensorRT path
-            self.model = YOLO(model_path)
-            
+        # 백엔드는 detector_weights 의 확장자가 정한다. YOLO(weights) 가
+        # .pt / .onnx / .engine 를 자체 처리하므로 여기서 분기하지 않는다.
         predictor = YoloPredictor(self.cfg)
         predictor.setup_model(self.model)
         return predictor

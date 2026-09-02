@@ -440,8 +440,6 @@ def test_new_optimization_configs():
     assert cfg.multi_scale_factors == [0.85, 1.0, 1.15]
     assert cfg.use_alignment is False
     assert cfg.alignment_method == "moments"
-    assert cfg.use_onnx is False
-    assert cfg.use_tensorrt is False
 
 def test_preprocessing_functions():
     import numpy as np

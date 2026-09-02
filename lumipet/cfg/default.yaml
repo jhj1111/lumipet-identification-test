@@ -116,10 +116,8 @@ log_file: null         # Optional file path to save logs (e.g. "logs/reid.log")
 
 # =====================================================================
 # 추론 가속
-# ONNX/TensorRT 경로는 위 가중치 경로에서 확장자만 바꿔 파생한다.
-#   weights/yolo26n.pt -> weights/yolo26n.onnx / .engine
-# 별도 경로 설정은 없다 (cfg.onnx_extractor 등 읽기 전용 프로퍼티).
+# 백엔드는 가중치 파일의 확장자로 판단한다.
+#   extractor_weights: weights/x.pth  -> PyTorch
+#   extractor_weights: weights/x.onnx -> ONNX (추론 전용, train/export 불가)
 # =====================================================================
-use_onnx: False
-use_tensorrt: False
 yolo_fp16: False

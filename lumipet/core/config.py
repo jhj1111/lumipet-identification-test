@@ -121,10 +121,11 @@ class Config:
 
     # ------------------------------------------------------------------
     # 추론 가속
-    # 가속 모델 경로는 가중치 경로에서 확장자만 바꿔 파생한다 (onnx_* / engine_* 프로퍼티)
+    # 백엔드는 가중치 파일의 확장자로 판단한다.
+    #   extractor_weights: weights/x.pth  -> PyTorch
+    #   extractor_weights: weights/x.onnx -> ONNX (추론 전용)
+    # onnx_extractor 는 export() 의 기본 출력 경로다.
     # ------------------------------------------------------------------
-    use_onnx: bool = False
-    use_tensorrt: bool = False
     yolo_fp16: bool = False
 
     # ------------------------------------------------------------------
@@ -217,24 +218,10 @@ class Config:
             yaml.dump(asdict(self), f)
 
     @property
-    def onnx_detector(self) -> str:
-        from lumipet.utils import get_accelerated_model_path
-        return get_accelerated_model_path(self.detector_weights, ".onnx")
-
-    @property
-    def engine_detector(self) -> str:
-        from lumipet.utils import get_accelerated_model_path
-        return get_accelerated_model_path(self.detector_weights, ".engine")
-
-    @property
     def onnx_extractor(self) -> str:
+        """export() 의 기본 출력 경로. extractor_weights 의 확장자를 .onnx 로 바꾼 것."""
         from lumipet.utils import get_accelerated_model_path
         return get_accelerated_model_path(self.extractor_weights, ".onnx")
-
-    @property
-    def engine_extractor(self) -> str:
-        from lumipet.utils import get_accelerated_model_path
-        return get_accelerated_model_path(self.extractor_weights, ".engine")
 
 
 _config = None
