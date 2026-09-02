@@ -51,11 +51,18 @@ class ExtractorModel(BaseModel):
 
     def _get_predictor(self) -> ExtractorPredictor:
         """Return the shared predictor class."""
-        if getattr(self.cfg, "fp16", False) and "cuda" in str(self.cfg.device):
+        # ONNX 백엔드에서는 self.model 이 None 이다. backend 로 감싸지 않으면 None.half() 로 터진다.
+        if (getattr(self, "backend", "torch") == "torch"
+                and getattr(self.cfg, "fp16", False) and "cuda" in str(self.cfg.device)):
             if hasattr(self.model, "half"):
                 self.model.half()
-        predictor = ExtractorPredictor(self.cfg)
-        predictor.setup_model(self.model)
+        predictor = ExtractorPredictor(
+            self.cfg,
+            backend=getattr(self, "backend", "torch"),
+            session=getattr(self, "session", None),
+            embedding_size=getattr(self, "embedding_size", None) or None,
+        )
+        predictor.setup_model(self.model)   # onnx 백엔드에서는 None
         return predictor
 
     def _ensure_detector(self):
@@ -64,8 +71,22 @@ class ExtractorModel(BaseModel):
             from lumipet.container import build_detector
             self.detector = build_detector(self.cfg)
 
+    def _require_torch(self, op: str) -> None:
+        """ONNX 백엔드는 추론 전용이다."""
+        if getattr(self, "backend", "torch") != "torch":
+            raise RuntimeError(
+                f"'{op}' requires a PyTorch checkpoint, but extractor_weights is "
+                f"'{self.model_path}' (ONNX backend, inference only). "
+                f"Set extractor_weights to a .pth file."
+            )
+
+    def train(self):
+        self._require_torch("train")
+        return super().train()
+
     def export(self, output_path: Optional[str] = None) -> str:
         """Export the extractor model to ONNX format."""
+        self._require_torch("export")
         if self.predictor is None:
             self.predictor = self._get_predictor()
         return self.predictor.export(output_path)

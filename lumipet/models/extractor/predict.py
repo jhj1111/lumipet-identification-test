@@ -12,22 +12,14 @@ class ExtractorPredictor(BasePredictor):
     Predictor for Feature Extraction.
     Handles image transformation and embedding extraction.
     """
-    def __init__(self, config: Optional[Any] = None) -> None:
+    def __init__(self, config: Optional[Any] = None, backend: str = "torch",
+                 session: Any = None, embedding_size: Optional[int] = None) -> None:
         super().__init__(config)
         self.transform = get_transform(self.cfg.imgsz)
-        self._embedding_dim = None
-
-    def setup_model(self, model: Any) -> None:
-        super().setup_model(model)
-        self.onnx_session = None
-        if getattr(self.cfg, "use_onnx", False):
-            onnx_path = self.cfg.onnx_extractor
-            if onnx_path and Path(onnx_path).exists() and Path(onnx_path).stat().st_size > 0:
-                import onnxruntime as ort
-                providers = ['CUDAExecutionProvider', 'CPUExecutionProvider'] if "cuda" in str(self.device) else ['CPUExecutionProvider']
-                self.onnx_session = ort.InferenceSession(str(onnx_path), providers=providers)
-                from lumipet.utils import LOGGER
-                LOGGER.info(f"⚡ Extractor ONNX loaded: '{Path(onnx_path).name}' (Provider: {providers[0]})")
+        # 모델이 이미 아는 값이다. 빈 배치에서 하드코딩 512 로 되돌아가지 않게 미리 받아둔다.
+        self._embedding_dim = embedding_size
+        self.backend = backend
+        self.session = session
 
     def preprocess(self, im: Any) -> torch.Tensor:
         """Convert image to tensor and apply transforms."""
@@ -44,28 +36,25 @@ class ExtractorPredictor(BasePredictor):
             im = self.transform(im)
         
         im_tensor = im.unsqueeze(0).to(self.device)
-        # Skip fp16 on tensor if ONNX is active, to prevent type mismatch
-        if getattr(self.cfg, "fp16", False) and "cuda" in str(self.device) and not getattr(self.cfg, "use_onnx", False):
+        # ONNX 세션은 float32 를 받으므로 torch 백엔드에서만 half 로 내린다.
+        if self.backend == "torch" and getattr(self.cfg, "fp16", False) and "cuda" in str(self.device):
             im_tensor = im_tensor.half()
         return im_tensor
 
     def inference(self, im: torch.Tensor) -> torch.Tensor:
-        # Check if ONNX is enabled and runtime session exists
-        if getattr(self.cfg, "use_onnx", False) and hasattr(self, "onnx_session") and self.onnx_session is not None:
+        if self.backend == "onnx":
             # Dynamically match input data type from ONNX model to prevent type mismatch crashes
-            input_type = self.onnx_session.get_inputs()[0].type
-            if input_type == 'tensor(float16)':
+            inp = self.session.get_inputs()[0]
+            if inp.type == 'tensor(float16)':
                 im_np = im.to(torch.float16).cpu().numpy()
             else:
                 im_np = im.to(torch.float32).cpu().numpy()
-            input_name = self.onnx_session.get_inputs()[0].name
-            output_name = self.onnx_session.get_outputs()[0].name
-            outputs = self.onnx_session.run([output_name], {input_name: im_np})
+            output_name = self.session.get_outputs()[0].name
+            outputs = self.session.run([output_name], {inp.name: im_np})
             features = torch.tensor(outputs[0], device=self.device)
-            embedding = F.normalize(features, p=2, dim=1)
-            return embedding
-            
-        # PyTorch Fallback
+            return F.normalize(features, p=2, dim=1)
+
+        # PyTorch
         with torch.no_grad():
             features = self.model(im)
             embedding = F.normalize(features, p=2, dim=1)
@@ -107,29 +96,31 @@ class ExtractorPredictor(BasePredictor):
     def predict_batch(self, im_list: list) -> np.ndarray:
         """Predict on a batch of images."""
         if not im_list:
-            if hasattr(self, "_embedding_dim") and self._embedding_dim is not None:
-                return np.empty((0, self._embedding_dim), dtype=np.float32)
-            
-            dim = 512
-            if self.model is not None:
+            # 생성자가 크기를 안 받았어도 torch 모델이 있으면 한 번 돌려 알아낸다.
+            # ONNX 백엔드는 self.model 이 None 이라 이 경로를 못 타므로, 예전처럼
+            # 512 로 되돌아가지 않도록 생성자에서 embedding_size 를 받아 둔다.
+            if self._embedding_dim is None and self.model is not None:
                 try:
                     param = next(self.model.parameters())
-                    device = param.device
-                    dtype = param.dtype
+                    device, dtype = param.device, param.dtype
                 except StopIteration:
-                    device = self.device
-                    dtype = torch.float32
-                
-                dummy = torch.zeros((1, 3, self.cfg.imgsz, self.cfg.imgsz), device=device, dtype=dtype)
+                    device, dtype = self.device, torch.float32
+                dummy = torch.zeros((1, 3, self.cfg.imgsz, self.cfg.imgsz),
+                                    device=device, dtype=dtype)
                 try:
                     with torch.no_grad():
-                        out = self.inference(dummy)
-                        dim = out.shape[1]
+                        self._embedding_dim = self.inference(dummy).shape[1]
                 except Exception:
                     pass
-            self._embedding_dim = dim
-            return np.empty((0, dim), dtype=np.float32)
-            
+
+            if self._embedding_dim is None:
+                raise RuntimeError(
+                    "Cannot build an empty batch result without knowing the embedding "
+                    "dimension. Pass embedding_size to ExtractorPredictor, or set up a model."
+                )
+            return np.empty((0, self._embedding_dim), dtype=np.float32)
+
+
         im_prepped = self.preprocess_batch(im_list)
         preds = self.inference(im_prepped)
         self._embedding_dim = preds.shape[1]
