@@ -5,7 +5,7 @@ from lumipet.models.matcher.faiss import FaissMatcher
 
 def build_detector(cfg=None):
     cfg = cfg or get_config()
-    return YoloModel(model_path=cfg.detector_weights)
+    return YoloModel(model_path=cfg.detector_weights, cfg=cfg)
 
 def build_extractor(cfg=None):
     cfg = cfg or get_config()
@@ -17,4 +17,4 @@ def build_matcher(cfg=None):
     if cfg.matcher_type == "faiss":
         return FaissMatcher(threshold=cfg.threshold, cfg=cfg)
     else:
-        return KnnMatcher(k=cfg.k, threshold=cfg.threshold)
+        return KnnMatcher(k=cfg.k, threshold=cfg.threshold, cfg=cfg)

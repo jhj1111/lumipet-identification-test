@@ -8,8 +8,13 @@ class YoloModel(BaseModel):
     """
     YOLOv8 Detection Model Wrapper.
     """
-    def __init__(self, model_path: Optional[Union[str, Path]] = "yolov8n.pt", task: str = "detect"):
-        super().__init__(model_path, task)
+    def __init__(
+        self,
+        model_path: Optional[Union[str, Path]] = "yolov8n.pt",
+        task: str = "detect",
+        cfg: Optional[Any] = None,
+    ):
+        super().__init__(model_path, task, cfg=cfg)
         self._load_model(model_path)
 
     def _load_model(self, weights: str):

@@ -1,6 +1,6 @@
 import numpy as np
 from sklearn.neighbors import KNeighborsClassifier
-from typing import List
+from typing import Any, List, Optional
 from lumipet.models.matcher.model import BaseMatcher
 from lumipet.core.types import MatchResult
 
@@ -8,8 +8,8 @@ class KnnMatcher(BaseMatcher):
     """
     KNN Matcher using Scikit-Learn.
     """
-    def __init__(self, k: int = 2, threshold: float = 0.7):
-        super().__init__(threshold)
+    def __init__(self, k: int = 2, threshold: float = 0.7, cfg: Optional[Any] = None):
+        super().__init__(threshold=threshold, cfg=cfg)
         self.k = k
         self.model = KNeighborsClassifier(n_neighbors=k, metric='cosine')
         self.is_fitted = False
