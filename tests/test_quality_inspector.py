@@ -1,8 +1,8 @@
 import cv2
 import numpy as np
 import pytest
-from reid.core.filters import laplacian_variance
-from reid.core.quality import (
+from lumipet.core.filters import laplacian_variance
+from lumipet.core.quality import (
     QualityMetrics,
     SuitabilityReport,
     RegistrationQualityInspector,

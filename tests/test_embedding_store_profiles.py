@@ -2,8 +2,8 @@ import sqlite3
 import numpy as np
 import pytest
 from pathlib import Path
-from reid.models.extractor.embedding import EmbeddingStore
-from reid.core.quality import SuitabilityReport, StatusLevel
+from lumipet.models.extractor.embedding import EmbeddingStore
+from lumipet.core.quality import SuitabilityReport, StatusLevel
 
 def test_embedding_store_schema_migration(tmp_path):
     db_file = tmp_path / "test_store.db"

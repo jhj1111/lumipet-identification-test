@@ -46,11 +46,11 @@ dev = [
 ]
 
 [project.scripts]
-reid = "reid.cli:main"
+lumipet = "lumipet.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["reid*"]
+include = ["lumipet*"]
 
 [tool.pytest.ini_options]
 markers = ["slow: 모델을 내려받아 실제로 학습을 도는 통합 테스트"]

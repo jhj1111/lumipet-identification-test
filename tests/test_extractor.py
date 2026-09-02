@@ -1,8 +1,8 @@
 import timm
 import torch
 
-from reid.core.config import Config
-from reid.models.extractor.mega_descriptor.model import MegaDesExtractorModel
+from lumipet.core.config import Config
+from lumipet.models.extractor.mega_descriptor.model import MegaDesExtractorModel
 
 # Swin-Tiny 기반 소형 백본. 대형 L-384 대신 사용해 테스트를 가볍게 유지한다.
 TINY_MODEL = "hf-hub:BVRA/MegaDescriptor-T-224"
@@ -41,7 +41,7 @@ def test_embedding_size_matches_backbone_output_dim(tmp_path):
 
 def test_build_extractor_ignores_legacy_extractor_type(tmp_path):
     """레거시 extractor_type 값이 남아 있어도 무시하고 단일 구현을 반환해야 한다."""
-    from reid.container import build_extractor
+    from lumipet.container import build_extractor
 
     cfg = _tiny_cfg(tmp_path)
     cfg.extractor_type = "wildlife"  # 하위호환: 구 설정 파일에 남아 있는 값
@@ -53,7 +53,7 @@ def test_extractor_initializes_and_embeds(tmp_path, dummy_dataset):
     """모델 초기화와 임베딩 추출만 검증한다. 학습은 test_training_integration 이 다룬다."""
     import numpy as np
 
-    from reid.container import build_extractor
+    from lumipet.container import build_extractor
 
     cfg = _tiny_cfg(tmp_path)
     cfg.dataset_path = str(dummy_dataset)

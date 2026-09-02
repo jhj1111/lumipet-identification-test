@@ -2,7 +2,7 @@ import numpy as np
 import torch
 import torch.nn as nn
 
-from reid.utils import checkpoint as ckpt_mod
+from lumipet.utils import checkpoint as ckpt_mod
 
 
 def _tiny():

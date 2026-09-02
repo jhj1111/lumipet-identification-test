@@ -3,9 +3,9 @@ import cv2
 import numpy as np
 import pytest
 from pathlib import Path
-from reid.models.extractor.model import ExtractorModel
-from reid.models.extractor.embedding import EmbeddingStore
-from reid.core.config import get_config
+from lumipet.models.extractor.model import ExtractorModel
+from lumipet.models.extractor.embedding import EmbeddingStore
+from lumipet.core.config import get_config
 
 class DummyDetectorBox:
     def __init__(self, x1, y1, x2, y2, conf=0.9):

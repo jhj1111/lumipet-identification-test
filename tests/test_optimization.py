@@ -1,6 +1,6 @@
 import os
 import shutil
-from reid.utils.profiler import PipelineProfiler
+from lumipet.utils.profiler import PipelineProfiler
 
 def test_profiler_timing_and_saving():
     profiler = PipelineProfiler(enabled=True)
@@ -21,8 +21,8 @@ def test_profiler_timing_and_saving():
 
 
 def test_base_predictor_profiler_integration():
-    from reid.models.yolo.detect.predict import YoloPredictor
-    from reid.core.config import Config
+    from lumipet.models.yolo.detect.predict import YoloPredictor
+    from lumipet.core.config import Config
     import numpy as np
     
     cfg = Config()
@@ -34,8 +34,8 @@ def test_base_predictor_profiler_integration():
 
 
 def test_extractor_predict_batch():
-    from reid.models.extractor.predict import ExtractorPredictor
-    from reid.core.config import Config
+    from lumipet.models.extractor.predict import ExtractorPredictor
+    from lumipet.core.config import Config
     import torch
     import torch.nn as nn
     import numpy as np
@@ -91,8 +91,8 @@ def test_extractor_predict_batch():
 
 
 def test_extractor_model_fp16_conversion():
-    from reid.models.extractor.model import ExtractorModel
-    from reid.core.config import Config
+    from lumipet.models.extractor.model import ExtractorModel
+    from lumipet.core.config import Config
     import torch
     import torch.nn as nn
 
@@ -129,9 +129,9 @@ def test_extractor_model_fp16_conversion():
 
 
 def test_reid_predictor_eviction_integration():
-    from reid.models.reid.predict import ReIdPredictor
-    from reid.core.config import Config
-    from reid.core.types import BBox, Results, MatchResult
+    from lumipet.models.reid.predict import ReIdPredictor
+    from lumipet.core.config import Config
+    from lumipet.core.types import BBox, Results, MatchResult
     from unittest.mock import MagicMock
     import numpy as np
     
@@ -162,9 +162,9 @@ def test_reid_predictor_eviction_integration():
 
 
 def test_full_reid_pipeline_batch_run():
-    from reid.models.reid.predict import ReIdPredictor
-    from reid.core.config import Config
-    from reid.core.types import BBox, Results, MatchResult
+    from lumipet.models.reid.predict import ReIdPredictor
+    from lumipet.core.config import Config
+    from lumipet.core.types import BBox, Results, MatchResult
     from unittest.mock import MagicMock
     import numpy as np
     

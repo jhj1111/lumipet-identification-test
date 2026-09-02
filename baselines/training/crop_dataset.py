@@ -50,7 +50,7 @@ DOMINANT_AREA_RATIO = 2.0   # 2위 박스보다 이만큼 크면 주피사체로
 
 @dataclass
 class Detection:
-    """검출 박스 하나. reid.core.types.BBox 없이도 쓸 수 있게 최소 필드만 둔다."""
+    """검출 박스 하나. lumipet.core.types.BBox 없이도 쓸 수 있게 최소 필드만 둔다."""
     x1: float
     y1: float
     x2: float
@@ -144,7 +144,7 @@ def iter_images(src_root: Path) -> List[Path]:
 
 
 def _build_detector(cfg, classes: Sequence[int]):
-    from reid.container import build_detector
+    from lumipet.container import build_detector
 
     detector = build_detector(cfg)
     detector.cfg = cfg
@@ -193,7 +193,7 @@ def main() -> int:
         return 1
     print(f"대상 {len(images)}장  ({len({p.parent.name for p in images})}개체)")
 
-    from reid.core.config import get_config
+    from lumipet.core.config import get_config
 
     cfg = get_config()
     cfg.show = cfg.save = cfg.dev = False
@@ -296,7 +296,7 @@ def main() -> int:
 
 def _resolve_with_prototypes(records, pending, cfg, args, classes) -> int:
     """단일 검출 이미지로 개체 프로토타입을 만든 뒤, 모호한 이미지의 박스를 고른다."""
-    from reid.container import build_extractor
+    from lumipet.container import build_extractor
 
     by_label: Dict[str, List[dict]] = defaultdict(list)
     for r in records:

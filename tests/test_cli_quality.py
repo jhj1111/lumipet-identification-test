@@ -1,8 +1,8 @@
 import sys
 import pytest
-from reid.cli import main
-from reid.models.extractor.embedding import EmbeddingStore
-from reid.core.quality import SuitabilityReport, StatusLevel
+from lumipet.cli import main
+from lumipet.models.extractor.embedding import EmbeddingStore
+from lumipet.core.quality import SuitabilityReport, StatusLevel
 
 def test_cli_list_with_suitability(tmp_path, monkeypatch, caplog):
     db_file = tmp_path / "test.db"
@@ -23,7 +23,7 @@ def test_cli_list_with_suitability(tmp_path, monkeypatch, caplog):
     store.save_identity_profile(report)
     store.close()
     
-    monkeypatch.setattr(sys, "argv", ["reid", "list", f"db_path={db_file}"])
+    monkeypatch.setattr(sys, "argv", ["lumipet", "list", f"db_path={db_file}"])
     
     import logging
     with caplog.at_level(logging.INFO):
@@ -51,7 +51,7 @@ def test_cli_inspect_label(tmp_path, monkeypatch, caplog):
     store.save_identity_profile(report)
     store.close()
     
-    monkeypatch.setattr(sys, "argv", ["reid", "inspect", "label=Lulu", f"db_path={db_file}"])
+    monkeypatch.setattr(sys, "argv", ["lumipet", "inspect", "label=Lulu", f"db_path={db_file}"])
     
     import logging
     with caplog.at_level(logging.INFO):

@@ -4,8 +4,8 @@ import pytest
 import torch
 import torch.nn as nn
 
-from reid.core.config import Config
-from reid.engine.trainer import BaseTrainer
+from lumipet.core.config import Config
+from lumipet.engine.trainer import BaseTrainer
 
 
 class _CountingTrainer(BaseTrainer):

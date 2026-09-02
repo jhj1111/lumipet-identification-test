@@ -1,8 +1,8 @@
 import pytest
 import numpy as np
 from unittest.mock import MagicMock
-from reid.core.config import Config
-from reid.models.yolo.detect.predict import YoloPredictor
+from lumipet.core.config import Config
+from lumipet.models.yolo.detect.predict import YoloPredictor
 
 def test_yolo_predictor_config_init():
     cfg = Config(yolo_fp16=True, use_onnx=False)

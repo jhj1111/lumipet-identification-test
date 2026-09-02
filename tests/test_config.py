@@ -1,6 +1,6 @@
 import pytest
 from pathlib import Path
-from reid.core.config import Config, get_config
+from lumipet.core.config import Config, get_config
 
 def test_new_config_defaults():
     cfg = Config()
@@ -12,7 +12,7 @@ def test_new_config_defaults():
     assert cfg.yolo_fp16 is False
 
 def test_config_load_default_yaml():
-    default_yaml = Path(__file__).parent.parent / "reid" / "cfg" / "default.yaml"
+    default_yaml = Path(__file__).parent.parent / "lumipet" / "cfg" / "default.yaml"
     cfg = Config.load(str(default_yaml))
     assert cfg.matcher_index_type == "flat"
     assert cfg.faiss_nlist == 32
@@ -65,7 +65,7 @@ def test_registration_quality_settings_reach_config():
     Config.load 는 hasattr 로 미지의 키를 버리므로, 필드가 없으면 YAML 값이
     조용히 무시되고 호출부(extractor/model.py)의 getattr 기본값만 쓰인다.
     """
-    default_yaml = Path(__file__).parent.parent / "reid" / "cfg" / "default.yaml"
+    default_yaml = Path(__file__).parent.parent / "lumipet" / "cfg" / "default.yaml"
     cfg = Config.load(str(default_yaml))
     assert cfg.reg_blur_threshold == 30.0
     assert cfg.reg_min_crop_size == 64
@@ -127,7 +127,7 @@ def test_default_yaml_mirrors_config_dataclass():
     fields = [f.name for f in dataclasses.fields(Config)]
     expected = [f for f in fields if f not in cli_only]
 
-    default_yaml = Path(__file__).parent.parent / "reid" / "cfg" / "default.yaml"
+    default_yaml = Path(__file__).parent.parent / "lumipet" / "cfg" / "default.yaml"
     with open(default_yaml) as f:
         data = _yaml.safe_load(f)
     keys = list(data)

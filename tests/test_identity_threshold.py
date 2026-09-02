@@ -11,12 +11,12 @@ ratio 기본값 0.8 은 개체 2마리로 잡은 잠정치다(dev/notes/2026-08-
 import numpy as np
 import pytest
 
-from reid.core.config import Config
-from reid.core.quality import (QualityMetrics, RegistrationQualityInspector,
+from lumipet.core.config import Config
+from lumipet.core.quality import (QualityMetrics, RegistrationQualityInspector,
                                StatusLevel, SuitabilityReport)
-from reid.models.extractor.embedding import EmbeddingStore
-from reid.models.matcher.faiss import FaissMatcher
-from reid.models.matcher.knn import KnnMatcher
+from lumipet.models.extractor.embedding import EmbeddingStore
+from lumipet.models.matcher.faiss import FaissMatcher
+from lumipet.models.matcher.knn import KnnMatcher
 
 
 def _unit(v):
@@ -82,7 +82,7 @@ def test_inspector_estimates_threshold_between_inter_and_intra():
         label="lulu", other_embeddings=others,
     )
 
-    from reid.core import metrics
+    from lumipet.core import metrics
     sep = metrics.identity_separation(own, others)
     expected = sep["inter_mean"] + 0.8 * sep["separation"]
     assert report.threshold == pytest.approx(expected, abs=1e-6)

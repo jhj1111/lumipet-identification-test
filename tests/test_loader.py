@@ -1,4 +1,4 @@
-from reid.data.loader import CatDataLoader
+from lumipet.data.loader import CatDataLoader
 
 
 def test_single_root_keeps_plain_labels(dummy_dataset):

@@ -1,8 +1,8 @@
 import pytest
 import numpy as np
-from reid.models.matcher.faiss import FaissMatcher
-from reid.container import build_matcher
-from reid.core.config import Config
+from lumipet.models.matcher.faiss import FaissMatcher
+from lumipet.container import build_matcher
+from lumipet.core.config import Config
 
 def test_faiss_matcher_flat():
     np.random.seed(42)
