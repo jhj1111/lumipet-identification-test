@@ -156,7 +156,7 @@ lumipet migrate
 ```
 
 ### 5. 가속 모델 파일 내보내기 (export)
-현재 특징 추출기 백본 모델을 ONNX Runtime 또는 TensorRT에서 구동 가능한 최적화 파일 포맷으로 내보냅니다.
+현재 특징 추출기 백본 모델을 ONNX Runtime에서 구동 가능한 최적화 파일 포맷으로 내보냅니다.
 ```bash
 lumipet export
 ```
@@ -267,8 +267,7 @@ reid.store         # EmbeddingStore
 
 | 설정 항목 | 기본값 | 설명 |
 |---|---|---|
-| **use_onnx** | `False` | ONNX Runtime 가속 백엔드 사용 여부 |
-| **use_tensorrt** | `False` | TensorRT 가속 백엔드 사용 여부 |
+| **extractor_weights** | `"weights/mega_descriptor.pth"` | 확장자가 백엔드를 정한다. `.pth`=PyTorch, `.onnx`=ONNX(추론 전용, train/export 불가) |
 | **detector_weights** | `"weights/yolo26n.pt"` | YOLOv8 검출기 모델 가중치 파일 경로 |
 | **extractor_weights** | `"weights/mega_descriptor.pth"` | 특징 추출기 모델 가중치 파일 경로 |
 | **db_path** | `"embeddings/cream_heroes_fine_07.db"` | SQLite 데이터베이스 저장 경로 |
