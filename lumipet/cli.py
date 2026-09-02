@@ -2,180 +2,150 @@ import os
 import sys
 from pathlib import Path
 
-from lumipet.container import build_detector, build_extractor, build_matcher
-from lumipet.core.config import get_config
-from lumipet.models import ReIdModel
+from lumipet.api import ReID
+
+
+USAGE = """lumipet <mode> [key=value ...]
+
+Lumipet cat re-identification CLI
+
+Modes
+  predict    Identify cats in a video, image, or webcam stream   [source=]
+  register   Register images under an identity                   [source= label=]
+  list       List registered identities with a suitability summary
+  inspect    Suitability report for one identity                 (requires label=)
+  delete     Remove an identity and its embeddings               (requires label=)
+  migrate    Rebuild database embeddings with the current model
+  train      Fine-tune the feature extractor                     [dataset_path=]
+  val        Evaluate on the validation set                      [dataset_path=]
+  export     Export the feature extractor to ONNX
+
+Common arguments
+  source=     Input. 0 for webcam, or a file path, directory, or URL
+  label=      Identity name
+  db_path=    Embedding database path
+  device=     cuda | cpu
+  verbose=    INFO | DEBUG | WARNING | ERROR
+
+Examples
+  lumipet predict source=0
+  lumipet register source=./datasets/cats label=Nabi
+  lumipet inspect label=Nabi
+  lumipet train dataset_path=datasets/cat_individuals_dataset epochs=10
+
+Settings come from config.yaml, or override any key with key=value.
+See lumipet/cfg/default.yaml for the full list of keys and defaults."""
+
+HELP_FLAGS = {"-h", "--help", "help"}
+
+def _render_identities(rows) -> None:
+    from lumipet.core.quality import StatusLevel
+    from lumipet.utils import LOGGER
+
+    LOGGER.info("\n=== Registered Cats Summary ===")
+    if not rows:
+        LOGGER.info("No cats registered in the database.")
+    else:
+        for row in rows:
+            prof = row.profile
+            if prof.status_level == StatusLevel.UNCHECKED:
+                LOGGER.info(f" - {row.label}: {row.embedding_count} embedding(s) | 적합도: [UNCHECKED] (미검사 상태)")
+            else:
+                LOGGER.info(
+                    f" - {row.label}: {row.embedding_count} embedding(s) | 적합도: {prof.total_score:.1f}점 [{prof.status_level.value}]"
+                )
+    LOGGER.info("===============================\n")
+
+
+def _render_report(prof) -> None:
+    from lumipet.utils import LOGGER
+
+    LOGGER.info("\n" + "=" * 60)
+    LOGGER.info(f"[Re-ID 적합성 진단 리포트] 대상: '{prof.label}' (등록 사진 {prof.sample_count}장)")
+    LOGGER.info("-" * 60)
+    LOGGER.info(f"▶ 종합 적합성 점수: {prof.total_score:.1f}점 / 100점 [{prof.status_level.value}]")
+    LOGGER.info("\n[세부 지표 내역]")
+    LOGGER.info(f" • 평균 화질 점수   : {prof.quality_avg:.1f} / 100점")
+    LOGGER.info(f" • 개체 일관성 점수 : {prof.consistency_score:.1f} / 25점")
+    LOGGER.info(f" • 포즈 다양성 점수 : {prof.diversity_score:.1f} / 25점")
+
+    if prof.recommendations:
+        LOGGER.info("\n[💡 추천 개선 가이드]")
+        for idx, rec in enumerate(prof.recommendations, 1):
+            LOGGER.info(f" {idx}. {rec}")
+    LOGGER.info("=" * 60 + "\n")
 
 
 def main() -> None:
-    from lumipet.utils import setup_cuda_libs, set_logging, LOGGER
+    # 도움말은 CUDA 초기화와 YAML 로딩보다 앞이다. lumipet -h 가 즉시 떠야 한다.
+    if len(sys.argv) > 1 and sys.argv[1] in HELP_FLAGS:
+        print(USAGE)
+        return
+
+    from lumipet.utils import setup_cuda_libs, set_logging, LOGGER, get_cfg_path
+    from lumipet.core.config import Config
     setup_cuda_libs()
 
-    # 1. Load config and handle CLI overrides (key=value)
-    # cfg = get_config()
-    cfg = get_config(args=sys.argv[1:])
-    set_logging(verbose=getattr(cfg, "verbose", "INFO"), log_file=getattr(cfg, "log_file", None))
-
-    # 2. Set positional mode if provided
+    cfg = Config.load(get_cfg_path(), args=sys.argv[1:])
     if len(sys.argv) > 1 and "=" not in sys.argv[1]:
         cfg.mode = sys.argv[1]
-
-    # 3. Convert digit source to int
     if isinstance(cfg.source, str) and cfg.source.isdigit():
         cfg.source = int(cfg.source)
 
-    # 4. Handle DB operations that don't need full pipeline models
+    # label 기본값이 "Unknown" 이라 "안 줬다" 와 "Unknown 을 줬다" 가 구분되지 않는다.
+    # argv 에 label= 이 있었는지로 판정한다.
+    label_given = any(a.startswith("label=") for a in sys.argv[1:])
+
+    r = ReID(cfg)
+
     if cfg.mode == "list":
-        from lumipet.models.extractor import EmbeddingStore
-        from lumipet.core.quality import StatusLevel
-
-        store = EmbeddingStore(cfg.db_path)
-        labels_summary = store.list_labels()
-        profiles = store.list_identity_profiles()
-
-        LOGGER.info("\n=== Registered Cats Summary ===")
-        if not labels_summary and not profiles:
-            LOGGER.info("No cats registered in the database.")
-        else:
-            # Combine all known labels from embeddings and profiles
-            all_labels = sorted(set(labels_summary.keys()) | set(profiles.keys()))
-            for label in all_labels:
-                count = labels_summary.get(label, 0)
-                prof = store.get_identity_profile(label)
-                if prof.status_level == StatusLevel.UNCHECKED:
-                    LOGGER.info(f" - {label}: {count} embedding(s) | 적합도: [UNCHECKED] (미검사 상태)")
-                else:
-                    LOGGER.info(
-                        f" - {label}: {count} embedding(s) | 적합도: {prof.total_score:.1f}점 [{prof.status_level.value}]"
-                    )
-        LOGGER.info("===============================\n")
-        store.close()
-        return
+        _render_identities(r.identities())
 
     elif cfg.mode == "inspect":
-        from lumipet.models.extractor import EmbeddingStore
-        from lumipet.core.quality import StatusLevel
-
-        label_to_inspect = getattr(cfg, "label", None)
-        for arg in sys.argv[2:]:
-            if arg.startswith("label="):
-                label_to_inspect = arg.split("=", 1)[1]
-                break
-
-        if not label_to_inspect:
-            LOGGER.error("Please specify the label to inspect, e.g., 'reid inspect label=Nabi'")
+        if not label_given:
+            LOGGER.error("Please specify the label to inspect, e.g., 'lumipet inspect label=Nabi'")
             return
-
-        store = EmbeddingStore(cfg.db_path)
-        prof = store.get_identity_profile(label_to_inspect)
-
-        LOGGER.info("\n" + "=" * 60)
-        LOGGER.info(f"[Re-ID 적합성 진단 리포트] 대상: '{prof.label}' (등록 사진 {prof.sample_count}장)")
-        LOGGER.info("-" * 60)
-        LOGGER.info(f"▶ 종합 적합성 점수: {prof.total_score:.1f}점 / 100점 [{prof.status_level.value}]")
-        LOGGER.info("\n[세부 지표 내역]")
-        LOGGER.info(f" • 평균 화질 점수   : {prof.quality_avg:.1f} / 100점")
-        LOGGER.info(f" • 개체 일관성 점수 : {prof.consistency_score:.1f} / 25점")
-        LOGGER.info(f" • 포즈 다양성 점수 : {prof.diversity_score:.1f} / 25점")
-
-        if prof.recommendations:
-            LOGGER.info("\n[💡 추천 개선 가이드]")
-            for idx, rec in enumerate(prof.recommendations, 1):
-                LOGGER.info(f" {idx}. {rec}")
-        LOGGER.info("=" * 60 + "\n")
-        store.close()
-        return
+        _render_report(r.inspect(cfg.label))
 
     elif cfg.mode == "delete":
-        # Extract label argument from CLI overrides
-        from lumipet.models.extractor import EmbeddingStore
-
-        label_to_delete = None
-        for arg in sys.argv[2:]:
-            if arg.startswith("label="):
-                label_to_delete = arg.split("=", 1)[1]
-                break
-        if not label_to_delete:
-            LOGGER.error("Please specify the label to delete, e.g., 'reid delete label=Nabi'")
+        if not label_given:
+            LOGGER.error("Please specify the label to delete, e.g., 'lumipet delete label=Nabi'")
             return
-
-        count = EmbeddingStore(cfg.db_path).delete_label(label_to_delete)
-        LOGGER.info(f"Deleted {count} embedding(s) and profile for label: {label_to_delete}")
-        return
+        count = r.delete(cfg.label)
+        LOGGER.info(f"Deleted {count} embedding(s) and profile for label: {cfg.label}")
 
     elif cfg.mode == "migrate":
-        extractor = build_extractor(cfg)
-        cursor = extractor.store.conn.cursor()
-        cursor.execute("SELECT label, image_path FROM embeddings")
-        rows = cursor.fetchall()
-        if not rows:
-            LOGGER.info("No records found in database to migrate.")
-            return
+        count = r.migrate()
+        if count == 0:
+            LOGGER.error("No records to migrate.")
+        else:
+            LOGGER.info(f"Migration completed successfully with quality verification. ({count} images)")
 
-        LOGGER.info(f"Found {len(rows)} records. Verifying original files on disk...")
-        valid_files = []
-        for label, img_path in rows:
-            if img_path and os.path.exists(img_path):
-                valid_files.append((img_path, label))
-            else:
-                LOGGER.warning(f"Original file missing, skipping: {img_path}")
-
-        if not valid_files:
-            LOGGER.error("No original images exist on disk. Migration aborted.")
-            return
-
-        LOGGER.info(f"Migrating {len(valid_files)} embeddings using active model: {cfg.model_name}")
-
-        # Clear database and re-register
-        extractor.store.clear()
-
-        from lumipet.utils import calculate_md5
-        valid_registrations = []
-        for img_path, img_label in valid_files:
-            try:
-                img_hash = calculate_md5(img_path)
-                valid_registrations.append((img_path, img_label, img_hash))
-            except Exception as e:
-                LOGGER.error(f"Error calculating hash for {img_path}: {e}")
-
-        # Call public batch registration method from extractor
-        extractor.register_batch_images(valid_registrations)
-        LOGGER.info("Migration completed successfully with quality verification.")
-        return
-
-    # 5. Build components for inference modes
-    detector = build_detector(cfg)
-    extractor = build_extractor(cfg)
-    matcher = build_matcher(cfg)
-
-    # 6. Assemble Pipeline
-    pipeline = ReIdModel(detector, extractor, matcher, cfg=cfg)
-
-    if cfg.mode == "predict":
-        pipeline.predict(source=cfg.source)
+    elif cfg.mode == "predict":
+        r.predict(cfg.source)
 
     elif cfg.mode == "export":
-        extractor.export()
+        r.export()
 
     elif cfg.mode == "register":
         source = ""
-        cfg.show = False
+        # ReID(cfg) 가 설정을 깊은 복사하므로 cfg 가 아니라 r.cfg 를 고쳐야 반영된다.
+        r.cfg.show = False
         if isinstance(cfg.source, (str, Path)) and os.path.exists(cfg.source):
             source = cfg.source
         elif os.path.isdir(cfg.dataset_path):
             source = cfg.dataset_path
-
-        extractor.register(source=source, label=cfg.label)
+        r.register(source=source, label=cfg.label)
 
     elif cfg.mode == "train":
-        extractor.train()
+        r.train()
 
     elif cfg.mode == "val":
-        extractor.val(pipeline=pipeline)
+        r.val()
 
     else:
         LOGGER.error(f"Unknown mode: {cfg.mode}")
-        LOGGER.info("Available modes: predict, register, inspect, list, delete, migrate, train, val, export")
+        print(USAGE)
 
 
 if __name__ == "__main__":
