@@ -79,13 +79,15 @@ lumipet/
 │   ├── checks.py         # CUDA 환경 및 하드웨어 디바이스 확인 유틸
 │   ├── hashing.py        # 이미지 중복 방지 검증용 MD5 해시 생성 모듈
 │   └── profiler.py       # 모듈 구간별 소요 시간 측정용 프로파일러
-└── cli.py                # 패키지 CLI 진입점 및 DB 관리 명령 핸들러
+├── api.py                # 단일 진입점 파사드 ReID (from lumipet import ReID)
+├── container.py          # 의존성 주입 빌더 (검출기/추출기/매처 생성 위임)
+└── cli.py                # 패키지 CLI 진입점 및 인자 파싱 · 출력 렌더링
 ```
 
 ### 설계 특징
-- **추상화 기반 상속 구조 (Template Method & Strategy)**: 모든 Predictor와 Model은 [BasePredictor](file:///home/jhj/project_ws/lumipet_ws/re-id_test/reid/engine/predictor.py)와 [BaseModel](file:///home/jhj/project_ws/lumipet_ws/re-id_test/reid/engine/model.py)을 상속받아 통일된 데이터 흐름 인터페이스를 준수합니다. 이를 통해 새로운 검출 알고리즘이나 하드웨어 연동 시 유연한 확장이 가능합니다.
+- **추상화 기반 상속 구조 (Template Method & Strategy)**: 모든 Predictor와 Model은 [BasePredictor](lumipet/engine/predictor.py)와 [BaseModel](lumipet/engine/model.py)을 상속받아 통일된 데이터 흐름 인터페이스를 준수합니다. 이를 통해 새로운 검출 알고리즘이나 하드웨어 연동 시 유연한 확장이 가능합니다.
 - **컨테이너화 설계 (`lumipet/container.py`)**: 의존성 주입 패턴(Dependency Injection)을 따라 구체적인 객체(Faiss vs KNN, 검출기/추출기 백본) 생성을 중앙 빌더 함수에 위임하여 부품 교체 방식을 보장합니다.
-- **분권형 트랙 상태 관리**: 각 고양이의 실시간 임베딩 이력 및 상태 머신 전이(Hysteresis)는 개별 [TrackState](file:///home/jhj/project_ws/lumipet_ws/re-id_test/reid/core/tracker.py)에 완전히 캡슐화되어 있어, 코드가 선언적이고 간결합니다.
+- **분권형 트랙 상태 관리**: 각 고양이의 실시간 임베딩 이력 및 상태 머신 전이(Hysteresis)는 개별 [TrackState](lumipet/core/tracker.py)에 완전히 캡슐화되어 있어, 코드가 선언적이고 간결합니다.
 - **SQLite 기반 영구 저장 매체**: 기존 NumPy `.npz` 방식에서 **SQLite 데이터베이스** 구조로 마이그레이션하여 이미지 파일 MD5 해시 기반 중복 등록을 원천 차단하고, 대용량 데이터를 단일 트랜잭션으로 빠르게 처리하는 배치 등록(Batch Registration)을 지원합니다.
 
 ---
@@ -170,9 +172,98 @@ lumipet train source=./datasets/heellostreetcat-individuals epochs=10
 
 ---
 
-## 6. 주요 세부 설정 설명 (`config.yaml`)
+## 6. 실행 방법 (Python API)
 
-[config.yaml](file:///home/jhj/project_ws/lumipet_ws/re-id_test/config.yaml)을 수정하여 알고리즘 및 가속 엔진 동작을 세부 조율할 수 있습니다.
+CLI와 **같은 경로**를 타는 단일 진입점 파사드 `ReID`를 제공합니다. 노트북·스크립트에서 쓰거나
+CLI로 쓰거나 동작이 갈라지지 않습니다.
+
+```python
+from lumipet import ReID
+
+reid = ReID()                      # config.yaml 이 있으면 그것, 없으면 lumipet/cfg/default.yaml
+reid = ReID(device="cpu", k=3)     # 키워드로 설정을 덮어쓴다
+reid = ReID("experiments/a.yaml")  # 다른 설정 파일로 시작
+```
+
+**설정은 인스턴스가 소유합니다.** 설정이 다른 인스턴스를 여럿 만들어도 서로 간섭하지 않으므로
+실험을 나란히 돌릴 수 있습니다. 없는 설정 키를 주면 오타를 조용히 삼키지 않고 `TypeError`로 실패합니다.
+
+```python
+a = ReID(epochs=20)
+b = ReID(epochs=5)
+a.cfg.epochs, b.cfg.epochs      # (20, 5)
+
+ReID(arcface_margn=0.0)         # TypeError: unexpected setting 'arcface_margn'
+```
+
+### 1. 등록 · 조회 · 삭제
+
+DB만 다루는 호출은 **특징 추출 모델을 올리지 않습니다.** 조회가 가볍습니다.
+
+```python
+reid = ReID(db_path="embeddings/db.db")
+
+reid.register(source="./datasets/heellostreetcat-individuals")
+reid.register(source="./photos/nabi_01.jpg", label="Nabi")
+
+for row in reid.identities():
+    print(row.label, row.embedding_count, row.profile.status_level)
+
+report = reid.inspect("Nabi")     # SuitabilityReport
+print(report.total_score, report.recommendations)
+
+reid.delete("Nabi")               # 삭제한 임베딩 수를 반환
+```
+
+### 2. 추론
+
+```python
+reid = ReID()
+
+reid.predict(0)                   # 웹캠
+reid.predict("./video.mp4")       # 비디오 파일
+reid.predict()                    # 생략하면 cfg.source 를 사용
+```
+
+### 3. 학습 · 검증 · 내보내기
+
+```python
+config = {
+    "name":           "ci_ep20",
+    "dataset_path":   "datasets/cat_individuals_dataset",
+    "epochs":         20,
+    "lr":             5e-5,
+    "arcface_margin": 0.5,
+    "arcface_scale":  9.0,
+    "augment":        "medium",
+}
+
+metrics = ReID(**config).train()          # 결과 지표 dict
+print(metrics)
+
+ReID(dataset_path="datasets/...").val()   # 검증 지표 dict
+ReID().export("weights/extractor.onnx")   # 내보낸 경로를 반환
+ReID().migrate()                          # 현재 모델로 DB 임베딩 재생성
+```
+
+### 4. 부품에 직접 접근
+
+필요하면 파이프라인 부품을 그대로 꺼내 쓸 수 있습니다. **처음 접근할 때만 생성**됩니다.
+
+```python
+reid = ReID()
+reid.detector      # YoloModel
+reid.extractor     # MegaDesExtractorModel
+reid.matcher       # FaissMatcher | KnnMatcher
+reid.pipeline      # ReIdModel
+reid.store         # EmbeddingStore
+```
+
+---
+
+## 7. 주요 세부 설정 설명 (`config.yaml`)
+
+`config.yaml`(전체 키와 기본값은 [lumipet/cfg/default.yaml](lumipet/cfg/default.yaml) 참고)을 수정하여 알고리즘 및 가속 엔진 동작을 세부 조율할 수 있습니다.
 
 | 설정 항목 | 기본값 | 설명 |
 |---|---|---|
