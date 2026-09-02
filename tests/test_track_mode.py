@@ -11,9 +11,9 @@ import cv2
 import numpy as np
 import pytest
 
-from reid.core.config import Config
-from reid.engine.predictor import BasePredictor
-from reid.models.yolo.detect.predict import YoloPredictor
+from lumipet.core.config import Config
+from lumipet.engine.predictor import BasePredictor
+from lumipet.models.yolo.detect.predict import YoloPredictor
 
 
 def _yolo_predictor(streaming: bool) -> YoloPredictor:
@@ -113,7 +113,7 @@ def test_track_option_removed_from_config():
     """추적 여부는 더 이상 설정값이 아니다."""
     assert not hasattr(Config(), "track")
 
-    default_yaml = Path(__file__).parent.parent / "reid" / "cfg" / "default.yaml"
+    default_yaml = Path(__file__).parent.parent / "lumipet" / "cfg" / "default.yaml"
     assert "\ntrack:" not in default_yaml.read_text()
 
 
@@ -129,15 +129,15 @@ class _RecordingDetector:
         self.calls = []
 
     def predict(self, source, **kwargs):
-        from reid.core.types import Results
+        from lumipet.core.types import Results
         self.calls.append(kwargs)
         return Results(orig_img=np.zeros((64, 64, 3), dtype=np.uint8), path="frame", boxes=[])
 
 
 def _reid_predictor(detector):
     from unittest.mock import MagicMock
-    from reid.core.config import Config
-    from reid.models.reid.predict import ReIdPredictor
+    from lumipet.core.config import Config
+    from lumipet.models.reid.predict import ReIdPredictor
 
     cfg = Config(device="cpu", show=False, save=False, dev=False, imgsz=32)
     extractor = MagicMock()

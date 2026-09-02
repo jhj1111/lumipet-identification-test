@@ -2,7 +2,7 @@ import cv2
 import numpy as np
 import pytest
 
-from reid.core.filters import ImageQualityFilter, laplacian_variance
+from lumipet.core.filters import ImageQualityFilter, laplacian_variance
 
 
 def _textured(size, seed=0):

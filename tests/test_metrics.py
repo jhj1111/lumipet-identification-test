@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from reid.core import metrics
+from lumipet.core import metrics
 
 
 def _ideal(n_ids=4, n_per=3, dim=8):

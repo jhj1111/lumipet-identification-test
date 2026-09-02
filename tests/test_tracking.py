@@ -3,7 +3,7 @@ import tempfile
 import os
 import numpy as np
 from unittest.mock import patch
-from reid.core.config import Config
+from lumipet.core.config import Config
 
 def test_config_properties():
     config = Config()
@@ -52,14 +52,14 @@ tracker: "test_tracker.yaml"
         os.remove(temp_path)
 
 def test_bbox_track_id():
-    from reid.core.types import BBox
+    from lumipet.core.types import BBox
     box = BBox(x1=0.0, y1=0.0, x2=10.0, y2=10.0, track_id=42)
     assert box.track_id == 42
 
 def test_yolo_predictor_tracking():
     from unittest.mock import MagicMock
-    from reid.models.yolo.detect.predict import YoloPredictor
-    from reid.core.config import Config
+    from lumipet.models.yolo.detect.predict import YoloPredictor
+    from lumipet.core.config import Config
     
     dummy_img_frame = np.zeros((100, 100, 3), dtype=np.uint8)
     
@@ -92,7 +92,7 @@ def test_yolo_predictor_tracking():
     # predict() 는 소스 종류로 streaming 을 정하므로, 스트림 상황은 프레임 단위 경로로 재현한다
     results = predictor.predict_once(dummy_img_frame)
     
-    from reid.utils import get_cfg_path
+    from lumipet.utils import get_cfg_path
     expected_tracker = str(get_cfg_path("bytetrack.yaml"))
     
     mock_model.track.assert_called_once_with(
@@ -142,8 +142,8 @@ def test_yolo_predictor_tracking():
 
 
 def test_track_state_manager():
-    from reid.core.tracker import TrackStateManager
-    from reid.core.types import MatchResult
+    from lumipet.core.tracker import TrackStateManager
+    from lumipet.core.types import MatchResult
     import numpy as np
 
     TH = (0.70, 0.85, 0.55)
@@ -182,9 +182,9 @@ def test_track_state_manager():
 
 
 def test_reid_predictor_caching():
-    from reid.models.reid.predict import ReIdPredictor
-    from reid.core.types import Results, BBox, MatchResult
-    from reid.core.config import Config
+    from lumipet.models.reid.predict import ReIdPredictor
+    from lumipet.core.types import Results, BBox, MatchResult
+    from lumipet.core.config import Config
     from unittest.mock import MagicMock
 
     # Mock dependencies
@@ -256,8 +256,8 @@ def test_reid_predictor_caching():
 
 
 def test_renderer_modes():
-    from reid.stream.overlay import Renderer
-    from reid.core.types import Results, BBox, MatchResult
+    from lumipet.stream.overlay import Renderer
+    from lumipet.core.types import Results, BBox, MatchResult
     from unittest.mock import patch, ANY
     import numpy as np
 
@@ -289,9 +289,9 @@ def test_renderer_modes():
 
 def test_quality_filtering():
     import numpy as np
-    from reid.models.reid.predict import ReIdPredictor
-    from reid.core.types import Results, BBox
-    from reid.core.config import Config
+    from lumipet.models.reid.predict import ReIdPredictor
+    from lumipet.core.types import Results, BBox
+    from lumipet.core.config import Config
     from unittest.mock import MagicMock
     
     # Mock dependencies
@@ -339,9 +339,9 @@ def test_state_machine_transitions():
     그래서 낮은 값이 창에 남아 있는 동안은 좋은 프레임 하나로 승격되지 않고,
     그 값이 창에서 밀려나야 올라간다. 단일 프레임 노이즈로 Lock 이 튀는 것을 막는다.
     """
-    from reid.models.reid.predict import ReIdPredictor
-    from reid.core.types import Results, BBox, MatchResult
-    from reid.core.config import Config
+    from lumipet.models.reid.predict import ReIdPredictor
+    from lumipet.core.types import Results, BBox, MatchResult
+    from lumipet.core.config import Config
     from unittest.mock import MagicMock
     import numpy as np
 
@@ -390,9 +390,9 @@ def test_state_machine_transitions():
 
 def test_candidate_interval_skips_matching():
     """Candidate 상태에서는 candidate_interval 만큼 매칭을 건너뛴다."""
-    from reid.models.reid.predict import ReIdPredictor
-    from reid.core.types import Results, BBox, MatchResult
-    from reid.core.config import Config
+    from lumipet.models.reid.predict import ReIdPredictor
+    from lumipet.core.types import Results, BBox, MatchResult
+    from lumipet.core.config import Config
     from unittest.mock import MagicMock
     import numpy as np
 
@@ -429,7 +429,7 @@ def test_candidate_interval_skips_matching():
 
 
 def test_new_optimization_configs():
-    from reid.core.config import Config
+    from lumipet.core.config import Config
     cfg = Config()
     # Assert defaults
     assert hasattr(cfg, "k")
@@ -446,8 +446,8 @@ def test_new_optimization_configs():
 def test_preprocessing_functions():
     import numpy as np
     import cv2
-    from reid.core.preprocess import align_crop, get_multi_scale_crops
-    from reid.core.types import BBox
+    from lumipet.core.preprocess import align_crop, get_multi_scale_crops
+    from lumipet.core.types import BBox
     
     # 1. Moments Alignment Test (Ensure no crash and output shape validity)
     dummy_img = np.zeros((100, 100, 3), dtype=np.uint8)
@@ -464,11 +464,11 @@ def test_preprocessing_functions():
         assert crop.size > 0
 
 def test_faiss_knn_voting():
-    from reid.models.matcher.faiss import FaissMatcher
+    from lumipet.models.matcher.faiss import FaissMatcher
     import numpy as np
     
     # Instantiate config with k=3
-    from reid.core.config import get_config
+    from lumipet.core.config import get_config
     cfg = get_config()
     cfg.k = 3
     
@@ -499,8 +499,8 @@ def test_extractor_onnx_export():
     import os
     import tempfile
     import onnx
-    from reid.core.config import get_config
-    from reid.models.extractor.predict import ExtractorPredictor
+    from lumipet.core.config import get_config
+    from lumipet.models.extractor.predict import ExtractorPredictor
     
     cfg = get_config()
     # Use a temporary file for export destination
@@ -510,7 +510,7 @@ def test_extractor_onnx_export():
     try:
         # 목적지는 export() 인자로 직접 준다. cfg 의 가속 경로는 가중치 경로에서
         # 파생되는 읽기 전용 프로퍼티라 여기에 임시 경로를 꽂을 수 없다.
-        from reid.container import build_extractor
+        from lumipet.container import build_extractor
         extractor = build_extractor(cfg)
 
         exported_file = extractor.export(temp_onnx_path)
@@ -545,8 +545,8 @@ def test_extractor_onnx_export():
 def test_vote_fusion_sums_similarity():
     """라벨별 유사도 합이 큰 쪽이 이긴다. faiss 의 kNN voting 과 같은 규칙이다."""
     import pytest
-    from reid.core.tracker import TrackState
-    from reid.core.types import MatchResult
+    from lumipet.core.tracker import TrackState
+    from lumipet.core.types import MatchResult
 
     state = TrackState(track_id=1, vote_window=5)
     state.votes.extend([
@@ -563,8 +563,8 @@ def test_vote_fusion_sums_similarity():
 
 def test_vote_fusion_unknown_gate():
     """known 이 절반 미만이면 Unknown 이다. faiss 가 미달 라벨을 뭉개므로 투표시킬 수 없다."""
-    from reid.core.tracker import TrackState
-    from reid.core.types import MatchResult
+    from lumipet.core.tracker import TrackState
+    from lumipet.core.types import MatchResult
 
     state = TrackState(track_id=1, vote_window=5)
     state.votes.extend([
@@ -582,8 +582,8 @@ def test_vote_fusion_unknown_gate():
 
 def test_vote_fusion_tie_prefers_recent():
     """합계가 같으면 창에서 더 최근에 등장한 라벨을 택한다."""
-    from reid.core.tracker import TrackState
-    from reid.core.types import MatchResult
+    from lumipet.core.tracker import TrackState
+    from lumipet.core.types import MatchResult
 
     state = TrackState(track_id=1, vote_window=5)
     state.votes.extend([
@@ -596,7 +596,7 @@ def test_vote_fusion_tie_prefers_recent():
 
 def test_vote_fusion_empty_window_is_unknown():
     """창이 비어 있으면 Unknown 이다."""
-    from reid.core.tracker import TrackState
+    from lumipet.core.tracker import TrackState
 
     fused = TrackState(track_id=1).fuse_votes()
     assert fused.cat_id == "Unknown"
@@ -607,8 +607,8 @@ def test_vote_fusion_empty_window_is_unknown():
 def test_record_match_promotes_on_agreement():
     """같은 라벨이 반복되면 평소 경로로 상태가 올라간다."""
     import numpy as np
-    from reid.core.tracker import TrackState
-    from reid.core.types import MatchResult
+    from lumipet.core.tracker import TrackState
+    from lumipet.core.types import MatchResult
 
     state = TrackState(track_id=1, vote_window=5)
     emb = np.ones(4, dtype=np.float32)
@@ -624,8 +624,8 @@ def test_record_match_promotes_on_agreement():
 def test_identity_switch_clears_votes():
     """현재 프레임 라벨이 표시 라벨과 다르면 창을 비우고 Unknown 으로 강등한다."""
     import numpy as np
-    from reid.core.tracker import TrackState
-    from reid.core.types import MatchResult
+    from lumipet.core.tracker import TrackState
+    from lumipet.core.types import MatchResult
 
     state = TrackState(track_id=1, vote_window=5)
     emb = np.ones(4, dtype=np.float32)
@@ -647,8 +647,8 @@ def test_identity_switch_survives_high_similarity():
     재매칭을 앞당기려던 목적이 무효가 된다.
     """
     import numpy as np
-    from reid.core.tracker import TrackState
-    from reid.core.types import MatchResult
+    from lumipet.core.tracker import TrackState
+    from lumipet.core.types import MatchResult
 
     state = TrackState(track_id=1, vote_window=5)
     emb = np.ones(4, dtype=np.float32)
@@ -663,9 +663,9 @@ def test_identity_switch_survives_high_similarity():
 
 def test_match_uses_current_frame_embedding():
     """매칭 입력은 누적 평균이 아니라 그 프레임의 임베딩이어야 한다."""
-    from reid.models.reid.predict import ReIdPredictor
-    from reid.core.types import Results, BBox, MatchResult
-    from reid.core.config import Config
+    from lumipet.models.reid.predict import ReIdPredictor
+    from lumipet.core.types import Results, BBox, MatchResult
+    from lumipet.core.config import Config
     from unittest.mock import MagicMock
     import numpy as np
 
@@ -701,9 +701,9 @@ def test_match_uses_current_frame_embedding():
 
 def test_cache_hit_returns_committed():
     """매칭이 안 도는 프레임은 융합된 표시 라벨을 그대로 돌려준다."""
-    from reid.models.reid.predict import ReIdPredictor
-    from reid.core.types import Results, BBox, MatchResult
-    from reid.core.config import Config
+    from lumipet.models.reid.predict import ReIdPredictor
+    from lumipet.core.types import Results, BBox, MatchResult
+    from lumipet.core.config import Config
     from unittest.mock import MagicMock
     import numpy as np
 
@@ -735,7 +735,7 @@ def test_cache_hit_returns_committed():
 
 def test_ensure_creates_with_manager_vote_window():
     """트랙 생성은 매니저의 책임이다. vote_window 도 매니저가 안다."""
-    from reid.core.tracker import TrackStateManager
+    from lumipet.core.tracker import TrackStateManager
 
     manager = TrackStateManager(max_tracks=10, vote_window=3)
     state = manager.ensure(7)
@@ -751,7 +751,7 @@ def test_ensure_refreshes_lru_for_active_track():
     변경 전에는 ensure 경로가 LRU 순서를 갱신하지 않아, 캐시 히트가 아닌
     매칭 경로만 타는 트랙은 아무리 활성이어도 축출 후보로 남았다.
     """
-    from reid.core.tracker import TrackStateManager
+    from lumipet.core.tracker import TrackStateManager
 
     manager = TrackStateManager(max_tracks=2, vote_window=5)
     manager.ensure(1)
@@ -765,8 +765,8 @@ def test_ensure_refreshes_lru_for_active_track():
 def test_update_track_delegates_to_ensure():
     """update_track 은 ensure + record_match 다. 생성·축출 로직을 따로 갖지 않는다."""
     from unittest.mock import patch
-    from reid.core.tracker import TrackStateManager
-    from reid.core.types import MatchResult
+    from lumipet.core.tracker import TrackStateManager
+    from lumipet.core.types import MatchResult
     import numpy as np
 
     manager = TrackStateManager(max_tracks=5, vote_window=5)
@@ -780,8 +780,8 @@ def test_update_track_delegates_to_ensure():
 def test_identity_switch_is_logged():
     """개체 교체는 DEBUG 로그로 남는다. 진단 때 가장 필요한 사건이다."""
     from unittest.mock import patch
-    from reid.core.tracker import TrackState
-    from reid.core.types import MatchResult
+    from lumipet.core.tracker import TrackState
+    from lumipet.core.types import MatchResult
     import numpy as np
 
     state = TrackState(track_id=9, vote_window=5)
@@ -789,7 +789,7 @@ def test_identity_switch_is_logged():
     for _ in range(3):
         state.record_match(emb, MatchResult(cat_id="Nabi", similarity=0.90), 0.70, 0.85, 0.55)
 
-    with patch("reid.core.tracker.LOGGER") as mock_logger:
+    with patch("lumipet.core.tracker.LOGGER") as mock_logger:
         state.record_match(emb, MatchResult(cat_id="Mimi", similarity=0.90), 0.70, 0.85, 0.55)
 
     logged = " ".join(str(c) for c in mock_logger.debug.call_args_list)
@@ -800,10 +800,10 @@ def test_identity_switch_is_logged():
 def test_track_lifecycle_is_logged():
     """트랙 생성과 축출도 DEBUG 로그로 남는다."""
     from unittest.mock import patch
-    from reid.core.tracker import TrackStateManager
+    from lumipet.core.tracker import TrackStateManager
 
     manager = TrackStateManager(max_tracks=1, vote_window=5)
-    with patch("reid.core.tracker.LOGGER") as mock_logger:
+    with patch("lumipet.core.tracker.LOGGER") as mock_logger:
         manager.ensure(1)
         manager.ensure(2)      # 용량 1 -> 트랙 1 축출
 

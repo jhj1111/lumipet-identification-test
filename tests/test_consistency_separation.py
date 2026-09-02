@@ -1,8 +1,8 @@
 import numpy as np
 import pytest
 
-from reid.core import metrics
-from reid.core.quality import QualityMetrics, RegistrationQualityInspector, StatusLevel
+from lumipet.core import metrics
+from lumipet.core.quality import QualityMetrics, RegistrationQualityInspector, StatusLevel
 
 
 def _unit(idx, dim=16, jitter=0.0, seed=0):

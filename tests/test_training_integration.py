@@ -3,8 +3,8 @@ import shutil
 
 import pytest
 
-from reid.container import build_extractor
-from reid.core.config import Config
+from lumipet.container import build_extractor
+from lumipet.core.config import Config
 
 TINY_MODEL = "hf-hub:BVRA/MegaDescriptor-T-224"
 

@@ -1,6 +1,6 @@
 import pytest
 import numpy as np
-from reid.core.types import Results, BBox, MatchResult
+from lumipet.core.types import Results, BBox, MatchResult
 
 def test_results_plot():
     dummy_img = np.zeros((480, 640, 3), dtype=np.uint8)

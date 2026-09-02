@@ -2,7 +2,7 @@ import os
 import tempfile
 import sqlite3
 import numpy as np
-from reid.models.extractor.embedding import EmbeddingStore
+from lumipet.models.extractor.embedding import EmbeddingStore
 
 def test_db_initialization():
     with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as f:
@@ -65,8 +65,8 @@ def test_db_crud_operations():
 
 def test_extractor_model_batch_registration():
     from unittest.mock import MagicMock
-    from reid.models.extractor.model import ExtractorModel
-    from reid.core.config import Config
+    from lumipet.models.extractor.model import ExtractorModel
+    from lumipet.core.config import Config
     
     cfg = Config()
     cfg.imgsz = 224
@@ -133,22 +133,22 @@ def test_extractor_model_batch_registration():
 def test_cli_commands_integration():
     from unittest.mock import patch, MagicMock
     import sys
-    from reid.cli import main
+    from lumipet.cli import main
     
     with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as f:
         temp_db_path = f.name
         
     try:
         # 1. Test "list" mode
-        test_args = ["reid", "list", f"db_path={temp_db_path}"]
-        with patch.object(sys, "argv", test_args), patch("reid.utils.logger.LOGGER.info") as mock_logger:
+        test_args = ["lumipet", "list", f"db_path={temp_db_path}"]
+        with patch.object(sys, "argv", test_args), patch("lumipet.utils.logger.LOGGER.info") as mock_logger:
             main()
             printed = "".join([str(call[0][0]) for call in mock_logger.call_args_list if call[0]])
             assert "Registered Cats Summary" in printed
 
         # 2. Test "delete" mode
-        test_args_delete = ["reid", "delete", "label=Cheesecake", f"db_path={temp_db_path}"]
-        with patch.object(sys, "argv", test_args_delete), patch("reid.utils.logger.LOGGER.info") as mock_logger:
+        test_args_delete = ["lumipet", "delete", "label=Cheesecake", f"db_path={temp_db_path}"]
+        with patch.object(sys, "argv", test_args_delete), patch("lumipet.utils.logger.LOGGER.info") as mock_logger:
             main()
             printed = "".join([str(call[0][0]) for call in mock_logger.call_args_list if call[0]])
             assert "Deleted" in printed

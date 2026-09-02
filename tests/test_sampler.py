@@ -1,6 +1,6 @@
 import pytest
 
-from reid.data.sampler import PKSampler
+from lumipet.data.sampler import PKSampler
 
 
 def test_batches_contain_p_identities_k_each():

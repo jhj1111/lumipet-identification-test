@@ -50,7 +50,7 @@ flowchart TD
 
 ### 디렉토리 구조
 ```text
-reid/
+lumipet/
 ├── cfg/
 │   └── default.yaml      # 기본 설정 정의 파일
 ├── core/
@@ -79,13 +79,15 @@ reid/
 │   ├── checks.py         # CUDA 환경 및 하드웨어 디바이스 확인 유틸
 │   ├── hashing.py        # 이미지 중복 방지 검증용 MD5 해시 생성 모듈
 │   └── profiler.py       # 모듈 구간별 소요 시간 측정용 프로파일러
-└── cli.py                # 패키지 CLI 진입점 및 DB 관리 명령 핸들러
+├── api.py                # 단일 진입점 파사드 ReID (from lumipet import ReID)
+├── container.py          # 의존성 주입 빌더 (검출기/추출기/매처 생성 위임)
+└── cli.py                # 패키지 CLI 진입점 및 인자 파싱 · 출력 렌더링
 ```
 
 ### 설계 특징
-- **추상화 기반 상속 구조 (Template Method & Strategy)**: 모든 Predictor와 Model은 [BasePredictor](file:///home/jhj/project_ws/lumipet_ws/re-id_test/reid/engine/predictor.py)와 [BaseModel](file:///home/jhj/project_ws/lumipet_ws/re-id_test/reid/engine/model.py)을 상속받아 통일된 데이터 흐름 인터페이스를 준수합니다. 이를 통해 새로운 검출 알고리즘이나 하드웨어 연동 시 유연한 확장이 가능합니다.
-- **컨테이너화 설계 (`reid/container.py`)**: 의존성 주입 패턴(Dependency Injection)을 따라 구체적인 객체(Faiss vs KNN, 검출기/추출기 백본) 생성을 중앙 빌더 함수에 위임하여 부품 교체 방식을 보장합니다.
-- **분권형 트랙 상태 관리**: 각 고양이의 실시간 임베딩 이력 및 상태 머신 전이(Hysteresis)는 개별 [TrackState](file:///home/jhj/project_ws/lumipet_ws/re-id_test/reid/core/tracker.py)에 완전히 캡슐화되어 있어, 코드가 선언적이고 간결합니다.
+- **추상화 기반 상속 구조 (Template Method & Strategy)**: 모든 Predictor와 Model은 [BasePredictor](lumipet/engine/predictor.py)와 [BaseModel](lumipet/engine/model.py)을 상속받아 통일된 데이터 흐름 인터페이스를 준수합니다. 이를 통해 새로운 검출 알고리즘이나 하드웨어 연동 시 유연한 확장이 가능합니다.
+- **컨테이너화 설계 (`lumipet/container.py`)**: 의존성 주입 패턴(Dependency Injection)을 따라 구체적인 객체(Faiss vs KNN, 검출기/추출기 백본) 생성을 중앙 빌더 함수에 위임하여 부품 교체 방식을 보장합니다.
+- **분권형 트랙 상태 관리**: 각 고양이의 실시간 임베딩 이력 및 상태 머신 전이(Hysteresis)는 개별 [TrackState](lumipet/core/tracker.py)에 완전히 캡슐화되어 있어, 코드가 선언적이고 간결합니다.
 - **SQLite 기반 영구 저장 매체**: 기존 NumPy `.npz` 방식에서 **SQLite 데이터베이스** 구조로 마이그레이션하여 이미지 파일 MD5 해시 기반 중복 등록을 원천 차단하고, 대용량 데이터를 단일 트랜잭션으로 빠르게 처리하는 배치 등록(Batch Registration)을 지원합니다.
 
 ---
@@ -104,7 +106,7 @@ source .venv/bin/activate
 # ONNX Runtime GPU 런타임이 기본 포함됩니다.
 pip install -e .
 
-# 학습(reid train)까지 필요한 경우 — wildlife-tools(ArcFace) 추가
+# 학습(lumipet train)까지 필요한 경우 — wildlife-tools(ArcFace) 추가
 pip install -e ".[train]"
 
 # 테스트 실행까지 필요한 경우
@@ -118,61 +120,150 @@ pip install -e ".[train,dev]"
 
 ## 5. 실행 방법 (CLI Usage)
 
-개발자 모드로 설치가 완료되면, CLI 인터페이스인 `reid` 명령어를 통해 실행할 수 있습니다. 진입점은 `reid/cli.py`에 바인딩되어 동작합니다.
+개발자 모드로 설치가 완료되면, CLI 인터페이스인 `lumipet` 명령어를 통해 실행할 수 있습니다. 진입점은 `lumipet/cli.py`에 바인딩되어 동작합니다.
 
 ### 1. 고양이 특징 등록 및 DB 구축 (register)
 지정한 등록 폴더(`datasets/개체명/*.jpg`) 내의 이미지에서 고양이들의 특징 벡터를 추출하여 SQLite 데이터베이스(`embeddings/db.db`)에 배치 등록합니다. 이 과정에서 이미지 파일의 MD5 해시를 계산하여 이미 등록된 중복 이미지는 자동으로 건너뜁니다.
 ```bash
-reid register source=./datasets/heellostreetcat-individuals
+lumipet register source=./datasets/heellostreetcat-individuals
 ```
-*(단일 이미지 파일 등록 시: `reid register source=이미지경로 label=고양이이름`)*
+*(단일 이미지 파일 등록 시: `lumipet register source=이미지경로 label=고양이이름`)*
 
 ### 2. 실시간 비디오 / 웹캠 추론 및 매칭 (predict)
 지정한 비디오 소스 또는 웹캠을 구동하고 화면상에 검출 결과를 실시간 시각화 렌더링합니다.
 ```bash
 # 실시간 웹캠 추론 (0번 카메라)
-reid predict source=0
+lumipet predict source=0
 
 # 비디오 파일 기반 추론
-reid predict source=./video.mp4
+lumipet predict source=./video.mp4
 ```
 
 ### 3. 등록 고양이 정보 조회 및 삭제 (list, delete)
 데이터베이스에 적재된 고양이 개체 목록과 개수 통계를 조회하거나 특정 개체의 데이터를 삭제합니다.
 ```bash
 # 등록된 개체 목록 조회
-reid list
+lumipet list
 
 # 특정 개체(나비) 데이터 DB에서 삭제
-reid delete label=Nabi
+lumipet delete label=Nabi
 ```
 
 ### 4. 특징 추출 모델 교체 및 마이그레이션 (migrate)
 백본 모델이나 학습 가중치를 교체한 경우, DB에 기록된 원본 이미지 파일 경로를 따라 현재 활성화된 모델로 피처(임베딩)를 일괄 재추출하여 데이터베이스 정보를 갱신합니다.
 ```bash
-reid migrate
+lumipet migrate
 ```
 
 ### 5. 가속 모델 파일 내보내기 (export)
 현재 특징 추출기 백본 모델을 ONNX Runtime 또는 TensorRT에서 구동 가능한 최적화 파일 포맷으로 내보냅니다.
 ```bash
-reid export
+lumipet export
 ```
 
 ### 6. 검증 모드 (val) 및 파인튜닝 학습 (train)
 ```bash
 # 정확도 검증 지표 산출
-reid val source=./datasets/heellostreetcat-individuals
+lumipet val source=./datasets/heellostreetcat-individuals
 
 # Projection Layer 훈련 실행
-reid train source=./datasets/heellostreetcat-individuals epochs=10
+lumipet train source=./datasets/heellostreetcat-individuals epochs=10
 ```
 
 ---
 
-## 6. 주요 세부 설정 설명 (`config.yaml`)
+## 6. 실행 방법 (Python API)
 
-[config.yaml](file:///home/jhj/project_ws/lumipet_ws/re-id_test/config.yaml)을 수정하여 알고리즘 및 가속 엔진 동작을 세부 조율할 수 있습니다.
+CLI와 **같은 경로**를 타는 단일 진입점 파사드 `ReID`를 제공합니다. 노트북·스크립트에서 쓰거나
+CLI로 쓰거나 동작이 갈라지지 않습니다.
+
+```python
+from lumipet import ReID
+
+reid = ReID()                      # config.yaml 이 있으면 그것, 없으면 lumipet/cfg/default.yaml
+reid = ReID(device="cpu", k=3)     # 키워드로 설정을 덮어쓴다
+reid = ReID("experiments/a.yaml")  # 다른 설정 파일로 시작
+```
+
+**설정은 인스턴스가 소유합니다.** 설정이 다른 인스턴스를 여럿 만들어도 서로 간섭하지 않으므로
+실험을 나란히 돌릴 수 있습니다. 없는 설정 키를 주면 오타를 조용히 삼키지 않고 `TypeError`로 실패합니다.
+
+```python
+a = ReID(epochs=20)
+b = ReID(epochs=5)
+a.cfg.epochs, b.cfg.epochs      # (20, 5)
+
+ReID(arcface_margn=0.0)         # TypeError: unexpected setting 'arcface_margn'
+```
+
+### 1. 등록 · 조회 · 삭제
+
+DB만 다루는 호출은 **특징 추출 모델을 올리지 않습니다.** 조회가 가볍습니다.
+
+```python
+reid = ReID(db_path="embeddings/db.db")
+
+reid.register(source="./datasets/heellostreetcat-individuals")
+reid.register(source="./photos/nabi_01.jpg", label="Nabi")
+
+for row in reid.identities():
+    print(row.label, row.embedding_count, row.profile.status_level)
+
+report = reid.inspect("Nabi")     # SuitabilityReport
+print(report.total_score, report.recommendations)
+
+reid.delete("Nabi")               # 삭제한 임베딩 수를 반환
+```
+
+### 2. 추론
+
+```python
+reid = ReID()
+
+reid.predict(0)                   # 웹캠
+reid.predict("./video.mp4")       # 비디오 파일
+reid.predict()                    # 생략하면 cfg.source 를 사용
+```
+
+### 3. 학습 · 검증 · 내보내기
+
+```python
+config = {
+    "name":           "ci_ep20",
+    "dataset_path":   "datasets/cat_individuals_dataset",
+    "epochs":         20,
+    "lr":             5e-5,
+    "arcface_margin": 0.5,
+    "arcface_scale":  9.0,
+    "augment":        "medium",
+}
+
+metrics = ReID(**config).train()          # 결과 지표 dict
+print(metrics)
+
+ReID(dataset_path="datasets/...").val()   # 검증 지표 dict
+ReID().export("weights/extractor.onnx")   # 내보낸 경로를 반환
+ReID().migrate()                          # 현재 모델로 DB 임베딩 재생성
+```
+
+### 4. 부품에 직접 접근
+
+필요하면 파이프라인 부품을 그대로 꺼내 쓸 수 있습니다. **처음 접근할 때만 생성**됩니다.
+
+```python
+reid = ReID()
+reid.detector      # YoloModel
+reid.extractor     # MegaDesExtractorModel
+reid.matcher       # FaissMatcher | KnnMatcher
+reid.pipeline      # ReIdModel
+reid.store         # EmbeddingStore
+```
+
+---
+
+## 7. 주요 세부 설정 설명 (`config.yaml`)
+
+`config.yaml`(전체 키와 기본값은 [lumipet/cfg/default.yaml](lumipet/cfg/default.yaml) 참고)을 수정하여 알고리즘 및 가속 엔진 동작을 세부 조율할 수 있습니다.
 
 | 설정 항목 | 기본값 | 설명 |
 |---|---|---|

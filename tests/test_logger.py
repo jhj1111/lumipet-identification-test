@@ -1,6 +1,6 @@
 import logging
 import os
-from reid.utils.logger import LOGGER, set_logging
+from lumipet.utils.logger import LOGGER, set_logging
 
 def test_logger_instance():
     assert isinstance(LOGGER, logging.Logger)

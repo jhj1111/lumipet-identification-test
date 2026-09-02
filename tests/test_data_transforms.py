@@ -2,7 +2,7 @@ import numpy as np
 import torch
 from PIL import Image
 
-from reid.data.transforms import get_train_transform, get_transform, get_val_transform
+from lumipet.data.transforms import get_train_transform, get_transform, get_val_transform
 
 
 def _img():

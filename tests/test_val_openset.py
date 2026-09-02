@@ -1,8 +1,8 @@
 import numpy as np
 import pytest
 
-from reid.core.config import Config
-from reid.models.extractor.val import ExtractorValidator
+from lumipet.core.config import Config
+from lumipet.models.extractor.val import ExtractorValidator
 
 
 class _StubExtractor:
@@ -69,9 +69,9 @@ def test_val_bootstrap_brackets_the_point_estimate(dummy_dataset):
 
 
 def test_val_scoring_matches_the_metrics_module(dummy_dataset):
-    """부트스트랩용 빠른 경로가 reid.core.metrics 정의와 어긋나면 안 된다."""
-    from reid.core import metrics
-    from reid.models.extractor.val import _score
+    """부트스트랩용 빠른 경로가 lumipet.core.metrics 정의와 어긋나면 안 된다."""
+    from lumipet.core import metrics
+    from lumipet.models.extractor.val import _score
 
     v = ExtractorValidator(_cfg(dummy_dataset))
     result = v.validate(pipeline=_StubPipeline())

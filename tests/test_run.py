@@ -1,7 +1,7 @@
 import csv
 import json
 
-from reid.utils.run import RunDirectory, format_banner, format_epoch_line, format_summary
+from lumipet.utils.run import RunDirectory, format_banner, format_epoch_line, format_summary
 
 
 def test_creates_directory_and_paths(tmp_path):
@@ -71,7 +71,7 @@ def test_format_summary_mentions_no_autoapply():
 
 
 def test_run_module_does_not_import_config():
-    """core/config.py 가 reid.utils 를 import 하므로 역방향 import는 순환이 된다."""
-    source = (__import__("pathlib").Path("reid/utils/run.py")).read_text()
-    assert "from reid.core.config" not in source
+    """core/config.py 가 lumipet.utils 를 import 하므로 역방향 import는 순환이 된다."""
+    source = (__import__("pathlib").Path("lumipet/utils/run.py")).read_text()
+    assert "from lumipet.core.config" not in source
     assert "import Config" not in source

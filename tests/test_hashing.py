@@ -1,6 +1,6 @@
 import tempfile
 import os
-from reid.utils.hashing import calculate_md5
+from lumipet.utils.hashing import calculate_md5
 
 def test_calculate_md5():
     with tempfile.NamedTemporaryFile("wb", delete=False) as f:
