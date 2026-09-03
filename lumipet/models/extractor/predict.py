@@ -168,7 +168,6 @@ class ExtractorPredictor(BasePredictor):
                 dummy_input,
                 str(output_path),
                 export_params=True,
-                opset_version=14,
                 do_constant_folding=True,
                 input_names=['input'],
                 output_names=['output'],
