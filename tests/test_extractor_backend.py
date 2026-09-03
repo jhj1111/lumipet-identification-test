@@ -1,3 +1,5 @@
+import logging
+from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
@@ -193,3 +195,57 @@ def test_export_rejects_onnx_backend(tmp_path):
     m = _build(_cfg(tmp_path, extractor_weights=str(p)))
     with pytest.raises(RuntimeError, match=r"\.pth"):
         m.export()
+
+
+@contextmanager
+def _capture_logger(level=logging.WARNING):
+    """LOGGER.propagate 가 False 라 caplog 이 못 잡는다. 핸들러를 직접 단다."""
+    from lumipet.utils.logger import LOGGER
+
+    records = []
+
+    class _Cap(logging.Handler):
+        def emit(self, record):
+            records.append(record)
+
+    handler = _Cap()
+    prev = LOGGER.level
+    LOGGER.setLevel(level)
+    LOGGER.addHandler(handler)
+    try:
+        yield records
+    finally:
+        LOGGER.removeHandler(handler)
+        LOGGER.setLevel(prev)
+
+
+def _force_cpu_only_session(monkeypatch):
+    """GPU 유무와 무관하게 CPU 폴백 상황을 만든다."""
+    import onnxruntime as ort
+
+    real = ort.InferenceSession
+
+    def cpu_only(path, *args, **kwargs):
+        kwargs.pop("providers", None)
+        return real(path, *args, providers=["CPUExecutionProvider"], **kwargs)
+
+    monkeypatch.setattr(ort, "InferenceSession", cpu_only)
+
+
+def test_onnx_warns_when_cuda_falls_back_to_cpu(tmp_path, monkeypatch):
+    """CUDA 를 요청했는데 CPU 로 떨어지면 조용히 느려진다. 경고해야 한다."""
+    p = _make_onnx(tmp_path / "m.onnx")
+    _force_cpu_only_session(monkeypatch)
+    with _capture_logger() as records:
+        _build(_cfg(tmp_path, extractor_weights=str(p), device="cuda"))
+    warned = [r for r in records if r.levelno == logging.WARNING]
+    assert len(warned) == 1
+    assert "CPUExecutionProvider" in warned[0].getMessage()
+
+
+def test_onnx_does_not_warn_when_cpu_requested(tmp_path):
+    """CPU 를 요청해서 CPU 로 돈 것은 정상이다. 잡음을 내지 않는다."""
+    p = _make_onnx(tmp_path / "m.onnx")
+    with _capture_logger() as records:
+        _build(_cfg(tmp_path, extractor_weights=str(p), device="cpu"))
+    assert [r for r in records if r.levelno == logging.WARNING] == []

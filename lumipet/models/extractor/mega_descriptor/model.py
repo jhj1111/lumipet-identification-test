@@ -69,6 +69,17 @@ class MegaDesExtractorModel(ExtractorModel):
                 f"큰 모델은 '{Path(weights).name}.data' 사이드카가 함께 있어야 한다."
             ) from e
 
+        # 세션 생성은 CUDA EP 로드에 실패해도 성공한다. 조용히 CPU 로 떨어지면
+        # 가속이 아니라 감속이므로 알린다. ort.get_available_providers() 는
+        # 로드에 실패한 EP 도 목록에 남기므로 실제 세션의 provider 로 판정한다.
+        active = self.session.get_providers()
+        if "CUDAExecutionProvider" in providers and "CUDAExecutionProvider" not in active:
+            LOGGER.warning(
+                f"ONNX CUDA was requested but the session fell back to {active[0]}. "
+                f"Inference will be much slower. onnxruntime could not load its CUDA "
+                f"libraries — see setup_cuda_libs() in lumipet/utils/checks.py."
+            )
+
         self.embedding_size = self._onnx_embedding_size()
         imgsz = self._onnx_imgsz()
         if imgsz is not None and imgsz != self.cfg.imgsz:
