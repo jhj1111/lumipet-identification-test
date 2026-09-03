@@ -51,9 +51,12 @@ class ReID:
             setattr(self.cfg, key, value)
 
         # 오버라이드가 device/verbose 를 바꿀 수 있으므로 부수효과는 그 뒤에 한 번 수행한다.
-        from lumipet.utils.checks import select_device
+        from lumipet.utils import checks
         from lumipet.utils.logger import set_logging
-        self.cfg.device = select_device(self.cfg.device)
+        # pip 로 깔린 nvidia 공유 라이브러리를 먼저 올린다. onnxruntime 은 스스로
+        # 찾지 못해 조용히 CPU 로 떨어진다. CUDA 가용성 판정보다 앞이어야 한다.
+        checks.setup_cuda_libs()
+        self.cfg.device = checks.select_device(self.cfg.device)
         set_logging(verbose=self.cfg.verbose, log_file=self.cfg.log_file)
 
         self._detector = None

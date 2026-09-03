@@ -82,9 +82,8 @@ def main() -> None:
         print(USAGE)
         return
 
-    from lumipet.utils import setup_cuda_libs, set_logging, LOGGER, get_cfg_path
+    from lumipet.utils import set_logging, LOGGER, get_cfg_path
     from lumipet.core.config import Config
-    setup_cuda_libs()
 
     cfg = Config.load(get_cfg_path(), args=sys.argv[1:])
     if len(sys.argv) > 1 and "=" not in sys.argv[1]:

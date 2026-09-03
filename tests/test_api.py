@@ -158,3 +158,17 @@ def test_predict_prefers_argument_over_cfg_source():
     assert seen["source"] == "from_cfg"
     assert r.predict("from_arg") == "done"
     assert seen["source"] == "from_arg"
+
+
+def test_init_preloads_cuda_libs(monkeypatch):
+    """ONNX 세션은 파사드를 거쳐 만들어진다. CUDA 라이브러리 선행 로드도 여기가 맞다.
+
+    CLI 에만 있으면 `from lumipet import ReID` 경로가 덮이지 않는다.
+    """
+    import lumipet.utils.checks as checks
+    from lumipet import ReID
+
+    called = []
+    monkeypatch.setattr(checks, "setup_cuda_libs", lambda: called.append("cuda"))
+    ReID(verbose="ERROR")
+    assert called == ["cuda"]
