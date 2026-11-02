@@ -286,3 +286,67 @@ reid.store         # EmbeddingStore
 | **min_bbox_width / height**| `32` | 특징 추출을 허용할 바운딩 박스 최소 가로/세로 픽셀값 |
 | **blur_threshold** | `10.0` | Laplacian 분산 기반의 흔들림(Blur) 감쇄 수치 |
 | **device** | `"cuda"` | 추론 기기 선택 (`cuda` 또는 `cpu`) |
+
+---
+
+## 8. NAS 감시 서비스 (`lumipet-nas`)
+
+NAS 폴더를 주기적으로 스캔해 lumipet 을 자동 실행합니다.
+
+| 트리거 | 동작 |
+|---|---|
+| `cat-reid/registry/<고양이>/<사진>` 추가·삭제·변경·이동 | 임베딩 DB 동기화 (`cascade` 기본 / `no_action`) |
+| `cam-clips/<카메라>/**/<영상>` 추가 | `predict` → 결과를 `cat-reid/results/` 에 같은 트리로 저장 |
+
+결과물 (영상 1개당):
+
+```text
+results/P4_98a31681a504/2026-11-01/20261101_185311.mp4          # 박스를 그린 영상
+                                  /20261101_185311.csv          # 트랙(개체) 요약
+                                  /20261101_185311_frames.csv   # 프레임·박스 상세
+                                  /20261101_185311_meta.json    # 실행 정보 (마지막에 기록 = 완료 표시)
+```
+
+### 설치
+
+```bash
+pip install -e ".[nas]"
+```
+
+### 설정
+
+기본값은 `lumipet_nas/cfg/default.yaml` 입니다. 코드에는 경로·패턴을 두지 않습니다.
+
+- 개별 값: `.env` 또는 환경변수 `LUMIPET_NAS_<섹션>__<키>` (예시: `.env.example`)
+- 여러 값: `LUMIPET_NAS_CONFIG=my.yaml` — 기본 YAML 위에 겹칩니다 (바꿀 키만 적으면 됨)
+- 모델·임계값은 lumipet 의 `config.yaml` 을 그대로 씁니다. 결과 영상 코덱은 `output.fourcc`
+
+| 키 | 기본값 | 설명 |
+|---|---|---|
+| `clips.include` / `exclude` | `["P4_*/**"]` / `["cam01/**"]` | 처리할 영상 경로 패턴 |
+| `clips.name_patterns` | 날짜·시간 정규식 2종 | 결과 파일명(`YYYYmmdd_HHMMSS`)을 만들 때 사용. 실패 시 수정 시각 |
+| `registry.sync_policy` | `cascade` | `no_action` 이면 사진이 지워져도 DB 유지 |
+| `registry.max_delete_ratio` | `0.3` | 한 번에 이 비율 넘게 지워지면 삭제 보류 (`once --force-delete` 로 반영) |
+| `scan.interval_s` / `stable_s` | `15` / `10` | 스캔 주기 / 크기·수정 시각이 이만큼 그대로여야 처리 |
+| `lumipet.require_gpu` | `true` | GPU 가 없으면 시작하지 않음 |
+| `output.fourcc` | `mp4v` | 결과 영상 코덱 |
+
+임베딩 DB 는 로컬(`embeddings/<가중치명>.db`)에 쓰고, 바뀔 때마다 NAS `cat-reid/embeddings/` 에 원자적으로 복사합니다.
+
+### 명령
+
+```bash
+lumipet-nas once        # 한 사이클만 (새 파일은 안정화 때문에 두 번째 실행부터 처리)
+lumipet-nas status      # 영상 처리 현황, failed 목록
+lumipet-nas retry       # failed 를 다시 대기열로
+lumipet-nas run         # 상시 실행
+```
+
+### 상시 실행 (systemd)
+
+```bash
+sudo cp lumipet_nas/deploy/lumipet-nas.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now lumipet-nas
+journalctl -u lumipet-nas -f
+```

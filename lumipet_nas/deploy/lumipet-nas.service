@@ -1,0 +1,25 @@
+# lumipet-nas systemd 유닛
+#
+# 설치 (경로·사용자는 환경에 맞게 수정):
+#   sudo cp lumipet_nas/deploy/lumipet-nas.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now lumipet-nas
+# 로그:  journalctl -u lumipet-nas -f
+[Unit]
+Description=Lumipet NAS watcher (registry sync + clip Re-ID)
+After=network-online.target remote-fs.target
+Wants=network-online.target
+RequiresMountsFor=/mnt/nas/cat-reid /mnt/nas/cam-clips
+
+[Service]
+Type=simple
+User=eins
+WorkingDirectory=/home/eins/project_ws/lumipet-identification-test
+ExecStart=/home/eins/project_ws/lumipet-identification-test/.venv/bin/lumipet-nas run
+Restart=on-failure
+RestartSec=30
+KillSignal=SIGTERM
+TimeoutStopSec=120
+
+[Install]
+WantedBy=multi-user.target
