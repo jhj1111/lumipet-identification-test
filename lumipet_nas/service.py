@@ -79,6 +79,8 @@ class Service:
                 LOGGER.info(f"Restored local embedding DB from NAS copy: {self.nas_db}")
         except OSError as err:
             LOGGER.warning(f"Could not restore DB from NAS ({err}); registry will be re-registered")
+        # 직전 실행이 복사 전에 끝났을 수 있다. 첫 정상 사이클에서 한 번 맞춰 둔다.
+        self._push_pending = self.local_db.exists()
         for key in self.ledger.reset_inflight():
             LOGGER.warning(f"Clip was in progress at last shutdown; re-queued: {key}")
             self.processor.discard_outbox(key)

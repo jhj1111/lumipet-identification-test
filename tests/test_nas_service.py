@@ -199,3 +199,12 @@ def test_cli_status_runs_without_model(env, capsys, monkeypatch):
     assert cli.main(["status"]) == 0
     assert "pending" in capsys.readouterr().out
     assert built == []
+
+
+def test_startup_pushes_db_copy_once(env):
+    """복사 대기 중에 종료되면 그 상태가 사라진다. 시작 후 첫 정상 사이클에서 한 번 복사한다."""
+    s, svc, reid, _, _ = env
+    svc.startup()
+    assert not (s.nas.embeddings_dir / "ci_15.db").exists()
+    svc.run_cycle()
+    assert (s.nas.embeddings_dir / "ci_15.db").exists()
