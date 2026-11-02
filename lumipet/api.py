@@ -6,7 +6,7 @@
 import copy
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Union
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple, Union
 
 from lumipet.core.config import Config
 from lumipet.utils import get_cfg_path
@@ -149,6 +149,75 @@ class ReID:
     def register(self, source: str, label: str = "") -> None:
         """이미지를 개체로 등록한다."""
         return self.extractor.register(source=source, label=label)
+
+    def register_files(self, items: List[Tuple[str, str]]) -> Dict[str, str]:
+        """사진 파일들을 (경로, 라벨) 단위로 등록하고 파일별 결과를 돌려준다.
+
+        결과는 "registered" | "rejected" | "duplicate" | "error".
+        같은 경로 · 같은 해시가 이미 DB에 있으면 registered 다. 호출자가 결과를
+        기록하기 전에 죽었다가 다시 넘겨도 같은 답이 나와야 하기 때문이다(멱등성).
+        """
+        from lumipet.utils import calculate_md5
+
+        store = self.extractor.store
+        cursor = store.conn.cursor()
+        cursor.execute("SELECT image_hash, image_path FROM embeddings WHERE image_hash IS NOT NULL")
+        known = {h: p for h, p in cursor.fetchall()}
+
+        status: Dict[str, str] = {}
+        pending: List[Tuple[str, str, str]] = []
+        seen: set = set()
+        for path, label in items:
+            try:
+                img_hash = calculate_md5(path)
+            except OSError:
+                status[path] = "error"
+                continue
+            if img_hash in known:
+                status[path] = "registered" if known[img_hash] == path else "duplicate"
+            elif img_hash in seen:
+                status[path] = "duplicate"
+            else:
+                seen.add(img_hash)
+                pending.append((path, label, img_hash))
+
+        if pending:
+            self.extractor.register_batch_images(pending)
+            for path, _label, _hash in pending:
+                status[path] = "registered" if store.has_image_path(path) else "rejected"
+        return status
+
+    def delete_image(self, path: str) -> bool:
+        """사진 한 장의 임베딩을 지우고 그 라벨의 프로필을 다시 계산한다. 없으면 False."""
+        label = self.extractor.store.delete_by_image_path(path)
+        if label is None:
+            return False
+        self.refresh_profile(label)
+        return True
+
+    def move_image(self, old_path: str, new_path: str, label: str) -> bool:
+        """사진의 경로 · 라벨만 바꾼다(재추출 없음). 이미 옮겨져 있으면 True."""
+        store = self.extractor.store
+        old_label = store.move_image(old_path, new_path, label)
+        if old_label is None:
+            return store.has_image_path(new_path)
+        self.refresh_profile(old_label)
+        if label != old_label:
+            self.refresh_profile(label)
+        return True
+
+    def refresh_profile(self, label: str) -> None:
+        """라벨의 적합도 프로필을 다시 계산한다. 임베딩이 0개면 프로필을 지운다."""
+        store = self.extractor.store
+        if store.list_labels().get(label, 0) == 0:
+            store.delete_label(label)
+        else:
+            self.extractor._evaluate_and_save_profile(label)
+
+    def reload(self) -> None:
+        """파이프라인과 매처를 버린다. 다음 predict 때 DB를 다시 읽는다."""
+        self._pipeline = None
+        self._matcher = None
 
     def predict(self, source: Any = None, streaming: Optional[bool] = None) -> Any:
         """영상 · 이미지 · 웹캠에서 개체를 식별한다.
