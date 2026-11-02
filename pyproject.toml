@@ -40,6 +40,11 @@ train = [
     "pytorch-metric-learning",
 ]
 
+# NAS 감시 서비스 (lumipet-nas)
+nas = [
+    "pydantic-settings>=2",
+]
+
 # 테스트 실행용
 dev = [
     "pytest>=8",
@@ -47,10 +52,14 @@ dev = [
 
 [project.scripts]
 lumipet = "lumipet.cli:main"
+lumipet-nas = "lumipet_nas.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["lumipet*"]
+include = ["lumipet*"]   # lumipet_nas 포함
+
+[tool.setuptools.package-data]
+lumipet_nas = ["cfg/*.yaml", "deploy/*"]
 
 [tool.pytest.ini_options]
 markers = ["slow: 모델을 내려받아 실제로 학습을 도는 통합 테스트"]
