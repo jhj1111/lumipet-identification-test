@@ -145,7 +145,10 @@ class BasePredictor(ABC):
             w, h = self.loader.get_size()
             out_video_path = save_path or getattr(self.cfg, "save_path", "output.mp4") or "output.mp4"
             ext = os.path.splitext(str(out_video_path))[1].lower()
-            if ext == '.webm':
+            video_fourcc = getattr(self.cfg, "video_fourcc", None)
+            if video_fourcc:
+                fourcc = cv2.VideoWriter_fourcc(*video_fourcc)
+            elif ext == '.webm':
                 fourcc = cv2.VideoWriter_fourcc(*'VP80')
             elif ext == '.avi':
                 fourcc = cv2.VideoWriter_fourcc(*'XVID')

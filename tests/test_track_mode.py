@@ -255,3 +255,31 @@ def test_results_defaults_empty():
     res = Results(orig_img=np.zeros((4, 4, 3), dtype=np.uint8), path="")
     assert res.track_states == []
     assert res.matched_now == []
+
+
+def _write_video(path, frames=3, size=(32, 32)):
+    w = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), 10, size)
+    for _ in range(frames):
+        w.write(np.zeros((size[1], size[0], 3), dtype=np.uint8))
+    w.release()
+
+
+def test_video_fourcc_setting_overrides_extension_default(tmp_path, monkeypatch):
+    """결과 영상 코덱은 설정으로 바꿀 수 있어야 한다 (mp4 → 기본 mp4v)."""
+    import lumipet.engine.predictor as pred_mod
+
+    used = []
+    real = cv2.VideoWriter_fourcc
+    monkeypatch.setattr(pred_mod.cv2, "VideoWriter_fourcc", lambda *c: (used.append("".join(c)), real(*c))[1])
+
+    src = tmp_path / "in.mp4"
+    _write_video(src)
+
+    cfg = Config(device="cpu", show=False, save=False, dev=False, video_fourcc="MJPG")
+    _StubPredictor(cfg).predict(str(src), save_path=str(tmp_path / "out.mp4"))
+    assert used[-1] == "MJPG"
+
+    used.clear()
+    cfg = Config(device="cpu", show=False, save=False, dev=False)
+    _StubPredictor(cfg).predict(str(src), save_path=str(tmp_path / "out2.mp4"))
+    assert used[-1] == "mp4v"
