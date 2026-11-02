@@ -208,3 +208,21 @@ def test_startup_pushes_db_copy_once(env):
     assert not (s.nas.embeddings_dir / "ci_15.db").exists()
     svc.run_cycle()
     assert (s.nas.embeddings_dir / "ci_15.db").exists()
+
+
+def test_folder_rename_is_move_not_delete(env):
+    """이름을 바꾼 직후엔 새 경로가 안정화 전이다. 그 사이클에 옛 경로를 삭제로 처리하면 이동을 놓친다."""
+    s, svc, reid, clock, _ = env
+    svc.startup()
+    _photo(s.nas.registry_dir, "연이/1.jpg", b"a")
+    _two_cycles(svc, clock)
+    (s.nas.registry_dir / "연이").rename(s.nas.registry_dir / "연이2")
+
+    clock.t += 11
+    svc.run_cycle()
+    assert "delete_image" not in reid.names()
+    clock.t += 11
+    svc.run_cycle()
+    assert "delete_image" not in reid.names()
+    assert ("move_image", str(s.nas.registry_dir / "연이/1.jpg"), str(s.nas.registry_dir / "연이2/1.jpg"),
+            "연이2") in reid.calls

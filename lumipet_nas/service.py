@@ -129,6 +129,12 @@ class Service:
 
         from lumipet.utils import calculate_md5
         diff = self.ledger.registry_diff(self.db_name, stable, calculate_md5, unstable=unstable)
+        if unstable and diff.deleted:
+            # 이름 변경 · 이동 직후엔 새 경로가 아직 안정화 전이다. 지금 삭제하면 이동을 놓치고
+            # 삭제 후 재등록이 된다. 새 파일이 자리 잡을 때까지 삭제를 미룬다.
+            LOGGER.info(f"Postponing {len(diff.deleted)} registry deletion(s) until "
+                        f"{len(unstable)} new file(s) settle")
+            diff.deleted = []
         sync = RegistrySync(self.reid, self.ledger, self.db_name, s.registry.sync_policy,
                             s.registry.max_delete_ratio, s.registry.guard_min_count)
         res = sync.apply(diff, force_delete=force_delete)
