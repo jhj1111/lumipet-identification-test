@@ -15,7 +15,7 @@ import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Dict, Iterator, List, Optional, Tuple
+from typing import Callable, Dict, Iterable, Iterator, List, Optional, Tuple
 
 from lumipet_nas.scanner import FileEntry
 
@@ -130,16 +130,18 @@ class Ledger:
         )
         return {r[0]: RegistryRow(*r) for r in cur}
 
-    def registry_diff(self, db_name: str, entries: List[FileEntry], hasher: Callable[[str], str]) -> RegistryDiff:
+    def registry_diff(self, db_name: str, entries: List[FileEntry], hasher: Callable[[str], str],
+                      unstable: Iterable[str] = ()) -> RegistryDiff:
         """원장과 현재 스캔을 비교한다. 해시는 새 파일과 size/mtime 이 바뀐 파일만 읽는다.
 
         내용은 같고 mtime 만 바뀐 파일은 변경이 아니다. 새 size/mtime 을 기록해 다음엔 다시 읽지 않는다.
         같은 사이클에서 사라진 행과 새 파일의 해시가 같으면 이동으로 본다.
+        unstable 의 key 는 존재하지만 아직 쓰는 중인 파일이다. 이번엔 '변화 없음'으로 둔다.
         """
         rows = self._registry_rows(db_name)
         diff = RegistryDiff()
         added: List[Tuple[FileEntry, str]] = []
-        seen_keys = set()
+        seen_keys = set(unstable)
 
         for e in entries:
             seen_keys.add(e.key)

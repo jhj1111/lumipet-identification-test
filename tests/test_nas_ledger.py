@@ -205,3 +205,12 @@ def test_get_clip(tmp_path):
     lg.enqueue_clips([_e("a.mp4")])
     assert lg.get_clip("a.mp4").status == "pending"
     assert lg.get_clip("zz.mp4") is None
+
+
+def test_diff_unstable_existing_file_is_unchanged(tmp_path):
+    """수정 중(아직 안정화 전)인 기존 사진은 삭제도 변경도 아니다."""
+    lg = _ledger(tmp_path)
+    lg.registry_set("db", "x/1.jpg", "/raw/x/1.jpg", "x", "h1", "registered", size=1, mtime=100.0)
+    calls = []
+    diff = lg.registry_diff("db", [], _hasher(calls), unstable={"x/1.jpg"})
+    assert diff.empty() and calls == []
