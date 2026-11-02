@@ -148,7 +148,7 @@ def test_predict_prefers_argument_over_cfg_source():
     seen = {}
 
     class _Pipe:
-        def predict(self, source, streaming=None):
+        def predict(self, source, streaming=None, save_path=None, on_frame=None):
             seen["source"] = source
             return "done"
 
@@ -315,3 +315,21 @@ def test_reload_drops_pipeline_and_matcher(tmp_path):
     assert r._pipeline is None
     assert r._matcher is None
     assert r._extractor is ext
+
+
+def test_predict_forwards_save_path_and_on_frame():
+    from lumipet import ReID
+
+    seen = {}
+
+    class _Pipe:
+        def predict(self, source, streaming=None, save_path=None, on_frame=None):
+            seen.update(source=source, save_path=save_path, on_frame=on_frame)
+
+    def cb(idx, total, res):
+        pass
+
+    r = ReID()
+    r._pipeline = _Pipe()
+    r.predict("clip.mp4", save_path="out.mp4", on_frame=cb)
+    assert seen == {"source": "clip.mp4", "save_path": "out.mp4", "on_frame": cb}

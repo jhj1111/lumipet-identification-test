@@ -40,6 +40,10 @@ class Results:
     boxes: List[BBox] = field(default_factory=list)
     embeddings: Optional[np.ndarray] = None  # Shape: (N, D)
     match_results: List[MatchResult] = field(default_factory=list)
+    # 박스별 트랙 상태("Unknown" | "Candidate" | "Locked", 트랙 없음은 None)와
+    # 이번 프레임에 새로 매칭했는지(False 면 캐시 재사용). ReIdPredictor 가 채운다.
+    track_states: List[Optional[str]] = field(default_factory=list)
+    matched_now: List[bool] = field(default_factory=list)
 
     def __len__(self):
         return len(self.boxes)

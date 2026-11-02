@@ -208,6 +208,13 @@ class ReIdPredictor(BasePredictor):
             )
 
         results.match_results = box_match_results
+        matched = {idx for idx, *_ in needs_extraction}
+        results.matched_now = [idx in matched for idx in range(n_boxes)]
+        results.track_states = [
+            self.track_state_manager.tracks[b.track_id].state
+            if b.track_id is not None and b.track_id in self.track_state_manager.tracks else None
+            for b in results.boxes
+        ]
         if any(emb is not None for emb in box_embeddings):
             results.embeddings = np.vstack(box_embeddings)
 

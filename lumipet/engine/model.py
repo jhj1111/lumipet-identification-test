@@ -22,7 +22,8 @@ class BaseModel(ABC):
         """Load the underlying model weights."""
         pass
 
-    def predict(self, source: Any, streaming: Optional[bool] = None) -> Any:
+    def predict(self, source: Any, streaming: Optional[bool] = None,
+                save_path: Optional[Union[str, Path]] = None, on_frame: Optional[Any] = None) -> Any:
         """Perform inference using the assigned predictor.
 
         streaming 은 상위 파이프라인이 "이건 영상 프레임이다"라고 알려주는 통로다.
@@ -30,7 +31,7 @@ class BaseModel(ABC):
         """
         if self.predictor is None:
             self.predictor = self._get_predictor()
-        return self.predictor(source, streaming=streaming)
+        return self.predictor(source, streaming=streaming, save_path=save_path, on_frame=on_frame)
 
     def predict_batch(self, source: Any) -> Any:
         """Perform batch inference using the assigned predictor."""

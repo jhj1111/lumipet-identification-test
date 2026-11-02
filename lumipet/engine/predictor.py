@@ -41,9 +41,9 @@ class BasePredictor(ABC):
                 # Exported models do not support .eval()
                 pass
 
-    def __call__(self, source: Any, streaming: Optional[bool] = None) -> Any:
-        # self.loader = StreamLoader(source)
-        return self.predict(source, streaming=streaming)
+    def __call__(self, source: Any, streaming: Optional[bool] = None,
+                 save_path: Optional[Union[str, Path]] = None, on_frame: Optional[Any] = None) -> Any:
+        return self.predict(source, save_path=save_path, on_frame=on_frame, streaming=streaming)
 
     def predict(self, source: Union[str, Path, int], save_path: Optional[Union[str, Path]] = None, on_frame: Optional[Any] = None, streaming: Optional[bool] = None) -> Any:
         """Perform predictions on single input or stream loader sources."""

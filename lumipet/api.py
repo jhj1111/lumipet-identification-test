@@ -6,7 +6,7 @@
 import copy
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple, Union
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple, Union
 
 from lumipet.core.config import Config
 from lumipet.utils import get_cfg_path
@@ -219,14 +219,18 @@ class ReID:
         self._pipeline = None
         self._matcher = None
 
-    def predict(self, source: Any = None, streaming: Optional[bool] = None) -> Any:
+    def predict(self, source: Any = None, streaming: Optional[bool] = None,
+                save_path: Optional[str] = None, on_frame: Optional[Callable] = None) -> Any:
         """영상 · 이미지 · 웹캠에서 개체를 식별한다.
 
-        source 를 생략하면 cfg.source 를 쓴다.
+        source 를 생략하면 cfg.source 를 쓴다. save_path 를 주면 결과 영상을 그 경로에
+        쓴다. on_frame(idx, total, results) 는 프레임마다 불린다(idx 는 1부터).
         """
         return self.pipeline.predict(
             source=self.cfg.source if source is None else source,
             streaming=streaming,
+            save_path=save_path,
+            on_frame=on_frame,
         )
 
     def migrate(self) -> int:
