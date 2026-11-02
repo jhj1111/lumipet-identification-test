@@ -70,6 +70,9 @@ class EmbeddingStore:
     SQL_SELECT_ALL = "SELECT embedding, label FROM embeddings"
     SQL_SELECT_LABEL_COUNTS = "SELECT label, COUNT(id) FROM embeddings GROUP BY label"
     SQL_DELETE_BY_LABEL = "DELETE FROM embeddings WHERE label = ?"
+    SQL_SELECT_LABEL_BY_PATH = "SELECT label FROM embeddings WHERE image_path = ? LIMIT 1"
+    SQL_DELETE_BY_PATH = "DELETE FROM embeddings WHERE image_path = ?"
+    SQL_MOVE_BY_PATH = "UPDATE embeddings SET label = ?, image_path = ? WHERE image_path = ?"
     SQL_DELETE_ALL = "DELETE FROM embeddings"
 
     # Profile SQLs
@@ -396,6 +399,42 @@ class EmbeddingStore:
         self.conn.commit()
         LOGGER.info(f"Deleted label '{label}' ({deleted_count} embeddings and profile).")
         return deleted_count
+
+    def has_image_path(self, path: str) -> bool:
+        """image_path 가 같은 행이 있는가."""
+        cursor = self.conn.cursor()
+        cursor.execute(self.SQL_SELECT_LABEL_BY_PATH, (path,))
+        return cursor.fetchone() is not None
+
+    def delete_by_image_path(self, path: str) -> Optional[str]:
+        """사진 한 장의 임베딩을 지운다. 지운 행의 라벨, 없으면 None.
+
+        프로필은 건드리지 않는다. 재평가는 호출자(ReID.refresh_profile)의 몫이다.
+        """
+        cursor = self.conn.cursor()
+        cursor.execute(self.SQL_SELECT_LABEL_BY_PATH, (path,))
+        row = cursor.fetchone()
+        if row is None:
+            return None
+        cursor.execute(self.SQL_DELETE_BY_PATH, (path,))
+        self.conn.commit()
+        return row[0]
+
+    def move_image(self, old_path: str, new_path: str, new_label: str) -> Optional[str]:
+        """사진의 경로와 라벨만 바꾼다(재추출 없음). 이전 라벨, 없으면 None."""
+        cursor = self.conn.cursor()
+        cursor.execute(self.SQL_SELECT_LABEL_BY_PATH, (old_path,))
+        row = cursor.fetchone()
+        if row is None:
+            return None
+        # embeddings.label 은 identity_profiles(label) 외래키다. add() 와 같은 방식으로 자리를 만든다.
+        cursor.execute(
+            "INSERT OR IGNORE INTO identity_profiles (label, status_level) VALUES (?, 'UNCHECKED')",
+            (new_label,),
+        )
+        cursor.execute(self.SQL_MOVE_BY_PATH, (new_label, new_path, old_path))
+        self.conn.commit()
+        return row[0]
 
     def clear(self) -> None:
         """Clear all embeddings and profiles."""
