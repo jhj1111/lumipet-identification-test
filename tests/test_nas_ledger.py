@@ -198,3 +198,10 @@ def test_diff_unreadable_file_is_neither_added_nor_deleted(tmp_path):
 
     diff = lg.registry_diff("db", [_e("x/1.jpg", size=9), _e("x/new.jpg")], broken)
     assert diff.empty()
+
+
+def test_get_clip(tmp_path):
+    lg = _ledger(tmp_path)
+    lg.enqueue_clips([_e("a.mp4")])
+    assert lg.get_clip("a.mp4").status == "pending"
+    assert lg.get_clip("zz.mp4") is None

@@ -242,6 +242,10 @@ class Ledger:
             c.execute("UPDATE clips SET status='pending', updated_at=? WHERE status='processing'", (time.time(),))
         return keys
 
+    def get_clip(self, key: str) -> Optional[ClipRow]:
+        row = self.conn.execute(f"SELECT {self._CLIP_COLS} FROM clips WHERE key=?", (key,)).fetchone()
+        return ClipRow(*row) if row else None
+
     def clips_by_status(self, status: str) -> List[ClipRow]:
         cur = self.conn.execute(
             f"SELECT {self._CLIP_COLS} FROM clips WHERE status=? ORDER BY mtime, key", (status,)
