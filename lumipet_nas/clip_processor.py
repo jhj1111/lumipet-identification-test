@@ -204,6 +204,9 @@ class ClipProcessor:
             "registered_labels": labels,
             "thresholds": {k: getattr(cfg, k, None) for k in
                            ("threshold", "threshold_candidate", "threshold_lock", "threshold_hysteresis")},
+            "matcher": {k: getattr(cfg, k, None) for k in
+                        ("matcher_type", "matcher_index_type", "k", "faiss_nlist", "faiss_nprobe",
+                         "faiss_hnsw_m", "faiss_min_ivf_vectors", "identity_threshold_ratio")},
             "device": str(getattr(cfg, "device", "")),
             "lumipet_version": getattr(lumipet, "__version__", None),
             "started_at": datetime.fromtimestamp(started).astimezone().isoformat(timespec="seconds"),

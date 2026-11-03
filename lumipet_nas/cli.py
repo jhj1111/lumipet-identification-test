@@ -4,6 +4,7 @@
   lumipet-nas once [--force-delete]   한 사이클만 실행하고 종료 (시험 · 강제 삭제 반영)
   lumipet-nas status                  영상 처리 현황 (모델을 올리지 않는다)
   lumipet-nas retry                   failed 영상을 다시 대기열로
+  lumipet-nas reprocess PATTERN|--all 처리한 영상을 다시 분석 (설정 변경 후, 결과는 덮어씀)
 """
 
 import argparse
@@ -46,6 +47,9 @@ def _parser() -> argparse.ArgumentParser:
     once.add_argument("--force-delete", action="store_true", help="대량 삭제 가드를 무시하고 cascade 삭제 반영")
     sub.add_parser("status", help="처리 현황")
     sub.add_parser("retry", help="failed 영상을 다시 대기열로")
+    rep = sub.add_parser("reprocess", help="처리한 영상을 다시 분석 (설정 변경 후). 결과는 같은 이름으로 덮어씀")
+    rep.add_argument("pattern", nargs="?", help='clips_dir 기준 상대경로 glob. 예: "P4_*/2026-11-02/*"')
+    rep.add_argument("--all", action="store_true", help="모든 영상")
     return p
 
 
@@ -67,6 +71,16 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     if args.command == "status":
         return _status(settings)
+
+    if args.command == "reprocess":
+        if not args.all and not args.pattern:
+            print("reprocess: give a PATTERN or --all", file=sys.stderr)
+            raise SystemExit(2)
+        ledger = Ledger(ledger_path(settings), max_attempts=settings.clips.max_attempts)
+        n = ledger.requeue(None if args.all else args.pattern)
+        ledger.close()
+        print(f"re-queued {n} clip(s). lumipet 설정(config.yaml)을 바꿨다면 실행 중인 서비스를 재시작하세요.")
+        return 0
 
     if args.command == "retry":
         ledger = Ledger(ledger_path(settings), max_attempts=settings.clips.max_attempts)

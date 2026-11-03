@@ -203,3 +203,20 @@ def test_discard_outbox_removes_stem_files(env, monkeypatch):
     proc, _ = _run(s, lg, FakeReID(predict_frames=1))
     proc.discard_outbox(KEY)
     assert not list((s.local.state_dir / "outbox").rglob(f"{STEM}*"))
+
+
+def test_reprocess_overwrites_same_stem(env):
+    s, lg, _ = env
+    _run(s, lg, FakeReID(predict_frames=1))
+    lg.requeue(None)
+    reid = FakeReID(predict_frames=2)
+    reid.cfg.k = 1
+    _, status = _run(s, lg, reid)
+    assert status == "done"
+    d = _outputs(s)[0].parent
+    assert sorted(p.name for p in d.iterdir()) == sorted(p.name for p in _outputs(s))   # _1 생기지 않음
+    meta = json.loads(_outputs(s)[-1].read_text())
+    assert meta["processed_frames"] == 2
+    assert meta["matcher"]["k"] == 1
+    assert set(meta["matcher"]) == {"matcher_type", "matcher_index_type", "k", "faiss_nlist", "faiss_nprobe",
+                                    "faiss_hnsw_m", "faiss_min_ivf_vectors", "identity_threshold_ratio"}

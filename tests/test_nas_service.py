@@ -225,3 +225,26 @@ def test_folder_rename_is_move_not_delete(env):
     assert "delete_image" not in reid.names()
     assert ("move_image", str(s.nas.registry_dir / "연이/1.jpg"), str(s.nas.registry_dir / "연이2/1.jpg"),
             "연이2") in reid.calls
+
+
+def test_cli_reprocess_requeues_without_model(env, capsys, monkeypatch):
+    from lumipet_nas import cli
+    from lumipet_nas.scanner import FileEntry
+    s, svc, _, _, built = env
+    svc.ledger.enqueue_clips([FileEntry("CAM_a/d/1.mp4", "/x/1.mp4", 1, 1.0)])
+    svc.ledger.mark_clip("CAM_a/d/1.mp4", "done")
+    svc.ledger.close()
+    monkeypatch.setattr(cli, "load_settings", lambda *a, **k: s)
+    monkeypatch.setattr(cli, "make_reid_factory", lambda settings: pytest.fail("model factory used"))
+    assert cli.main(["reprocess", "CAM_a/*"]) == 0
+    assert "re-queued 1" in capsys.readouterr().out
+    assert built == []
+
+
+def test_cli_reprocess_requires_pattern_or_all(env, monkeypatch):
+    from lumipet_nas import cli
+    s, svc, _, _, _ = env
+    svc.ledger.close()
+    monkeypatch.setattr(cli, "load_settings", lambda *a, **k: s)
+    with pytest.raises(SystemExit):
+        cli.main(["reprocess"])

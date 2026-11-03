@@ -14,6 +14,7 @@ import sqlite3
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from fnmatch import fnmatch
 from pathlib import Path
 from typing import Callable, Dict, Iterable, Iterator, List, Optional, Tuple
 
@@ -256,6 +257,21 @@ class Ledger:
 
     def status_counts(self) -> Dict[str, int]:
         return dict(self.conn.execute("SELECT status, COUNT(*) FROM clips GROUP BY status"))
+
+    def requeue(self, pattern: Optional[str]) -> int:
+        """처리를 마친 영상을 다시 대기열로 (설정을 바꿔 다시 분석할 때).
+
+        pattern 은 clips_dir 기준 상대경로 glob. None 이면 전체. 처리 중인 영상은 건드리지 않는다.
+        output_stem 은 유지하므로 결과는 같은 이름으로 덮어써진다.
+        """
+        with self._tx() as c:
+            keys = [k for (k,) in c.execute("SELECT key FROM clips WHERE status != 'processing'")
+                    if pattern is None or fnmatch(k, pattern)]
+            c.executemany(
+                "UPDATE clips SET status='pending', attempts=0, last_error=NULL, updated_at=? WHERE key=?",
+                [(time.time(), k) for k in keys],
+            )
+        return len(keys)
 
     def retry_failed(self) -> int:
         """failed 를 pending 으로 되돌리고 attempts 를 0 으로. 되돌린 개수."""

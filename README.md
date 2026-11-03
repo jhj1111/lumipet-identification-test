@@ -347,8 +347,12 @@ cp .env.example .env   # 실제 값으로 수정
 lumipet-nas once        # 한 사이클만 (새 파일은 안정화 때문에 두 번째 실행부터 처리)
 lumipet-nas status      # 영상 처리 현황, failed 목록
 lumipet-nas retry       # failed 를 다시 대기열로
+lumipet-nas reprocess "P4_*/2026-11-02/*"   # 처리한 영상을 다시 분석 (결과는 같은 이름으로 덮어씀), 전체는 --all
 lumipet-nas run         # 상시 실행
 ```
+
+설정(`config.yaml` 의 임계값 · matcher 등)만 바꿔 다시 분석하려면: 설정 수정 → 실행 중인 서비스 재시작 → `reprocess`.
+`_meta.json` 의 `matcher` · `thresholds` 로 바꾸기 전후를 비교할 수 있습니다.
 
 ### 상시 실행 (systemd)
 

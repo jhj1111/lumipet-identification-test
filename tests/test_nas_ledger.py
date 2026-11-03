@@ -214,3 +214,27 @@ def test_diff_unstable_existing_file_is_unchanged(tmp_path):
     calls = []
     diff = lg.registry_diff("db", [], _hasher(calls), unstable={"x/1.jpg"})
     assert diff.empty() and calls == []
+
+
+def test_requeue_by_pattern_keeps_stem(tmp_path):
+    lg = _ledger(tmp_path)
+    lg.enqueue_clips([_e("CAM_a/d/1.mp4"), _e("CAM_a/d/2.mp4"), _e("CAM_b/d/3.mp4")])
+    for _ in range(3):
+        c = lg.next_clip()
+        lg.mark_clip(c.key, "done", output_stem="stem-" + c.key[-5])
+    lg.mark_clip("CAM_b/d/3.mp4", "retry", error="x")   # 실패 이력이 있어도 다시 처리
+
+    assert lg.requeue("CAM_a/*") == 2
+    assert lg.status_counts() == {"pending": 3}
+    assert lg.get_clip("CAM_a/d/1.mp4").output_stem == "stem-1"
+    assert lg.get_clip("CAM_b/d/3.mp4").attempts == 1   # 패턴 밖은 그대로
+
+
+def test_requeue_all_skips_processing(tmp_path):
+    lg = _ledger(tmp_path)
+    lg.enqueue_clips([_e("a.mp4", mtime=1.0), _e("b.mp4", mtime=2.0)])
+    lg.mark_clip(lg.next_clip().key, "done")
+    lg.next_clip()                                    # b 는 처리 중
+    assert lg.requeue(None) == 1
+    assert lg.get_clip("b.mp4").status == "processing"
+    assert lg.get_clip("a.mp4").attempts == 0

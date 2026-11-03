@@ -24,6 +24,8 @@ class FakeReID:
             extractor_weights="weights/ci_15.pth", detector_weights="weights/yolo26n.pt",
             db_path="embeddings/ci_15.db", threshold=0.15, threshold_candidate=0.7,
             threshold_lock=0.85, threshold_hysteresis=0.55, device="cpu",
+            matcher_type="faiss", matcher_index_type="flat", k=3, faiss_nlist=32, faiss_nprobe=4,
+            faiss_hnsw_m=32, faiss_min_ivf_vectors=100, identity_threshold_ratio=0.8,
         )
 
     def register_files(self, items):
