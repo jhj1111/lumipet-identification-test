@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 from typing import Any, ClassVar, Dict, List, Literal, Optional, Tuple, Type
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from pydantic_settings import (
     BaseSettings,
     PydanticBaseSettingsSource,
@@ -59,7 +59,7 @@ class RegistrySection(BaseModel):
 
 class ClipsSection(BaseModel):
     include: List[str]
-    exclude: List[str]
+    exclude: List[str] = []
     extensions: List[str]
     name_patterns: List[str]
     max_attempts: int
@@ -121,4 +121,14 @@ def load_settings(config_path: Optional[str] = None, env_file: Optional[str] = "
     """
     yaml_file = Path(config_path or os.environ.get(CONFIG_ENV) or DEFAULT_YAML)
     cls = type("Settings", (Settings,), {"yaml_file": yaml_file})
-    return cls(_env_file=env_file)
+    try:
+        return cls(_env_file=env_file)
+    except ValidationError as err:
+        missing = [e["loc"] for e in err.errors() if e["type"] == "missing"]
+        if not missing:
+            raise
+        names = ", ".join("LUMIPET_NAS_" + "__".join(str(p).upper() for p in loc) for loc in missing)
+        raise ValueError(
+            f"Missing environment-specific settings: {names}. "
+            f"Copy .env.example to .env and fill in the values (env file used: {env_file})."
+        ) from None

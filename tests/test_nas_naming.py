@@ -10,7 +10,7 @@ PATTERNS = [
 
 
 def test_p4_layout():
-    dt, src = parse_clip_time("P4_98a31681a504/2026-11-01/185311_trigger.mp4", PATTERNS, 0.0)
+    dt, src = parse_clip_time("P4_12a34567b890/2026-11-01/185311_trigger.mp4", PATTERNS, 0.0)
     assert dt == datetime(2026, 11, 1, 18, 53, 11)
     assert src == "pattern"
 

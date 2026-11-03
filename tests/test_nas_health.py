@@ -2,8 +2,9 @@ import logging
 
 import pytest
 
+from tests.nas_fakes import example_settings
+
 from lumipet_nas.health import HealthMonitor, HealthResult, check
-from lumipet_nas.settings import load_settings
 
 
 class _Sock:
@@ -17,7 +18,7 @@ def _ok_connect(addr, timeout):
 
 @pytest.fixture
 def env(tmp_path):
-    s = load_settings(env_file=None)
+    s = example_settings()
     cat, cam = tmp_path / "cat-reid", tmp_path / "cam-clips"
     s.nas.mount_points = [cat, cam]
     s.nas.registry_dir = cat / "registry"
@@ -28,9 +29,9 @@ def env(tmp_path):
     mounts = tmp_path / "mounts"
     mounts.write_text(
         f"systemd-1 {cat} autofs rw 0 0\n"
-        f"//192.168.50.201/cat-reid {cat} cifs rw,vers=3.1.1 0 0\n"
+        f"//192.168.0.10/cat-reid {cat} cifs rw,vers=3.1.1 0 0\n"
         f"systemd-1 {cam} autofs rw 0 0\n"
-        f"//192.168.50.201/cam-clips {cam} cifs ro,vers=3.1.1 0 0\n"
+        f"//192.168.0.10/cam-clips {cam} cifs ro,vers=3.1.1 0 0\n"
     )
     return s, mounts
 
@@ -44,7 +45,7 @@ def test_tcp_failure_touches_no_filesystem(env, monkeypatch):
     s, mounts = env
 
     def refuse(addr, timeout):
-        assert addr == ("192.168.50.201", 445) and timeout == 3
+        assert addr == ("192.168.0.10", 445) and timeout == 3
         raise OSError("timed out")
 
     monkeypatch.setattr("lumipet_nas.health._read_mounts", lambda f: pytest.fail("touched mounts"))

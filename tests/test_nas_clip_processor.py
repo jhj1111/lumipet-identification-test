@@ -9,10 +9,9 @@ import pytest
 from lumipet_nas.clip_processor import ClipProcessor
 from lumipet_nas.ledger import Ledger
 from lumipet_nas.scanner import FileEntry
-from lumipet_nas.settings import load_settings
-from tests.nas_fakes import FakeReID
+from tests.nas_fakes import FakeReID, example_settings
 
-KEY = "P4_a/2026-11-01/185311_trigger.mp4"
+KEY = "CAM_a/2026-11-01/185311_trigger.mp4"
 STEM = "20261101_185311"
 SUFFIXES = [".mp4", ".csv", "_frames.csv", "_meta.json"]
 
@@ -27,7 +26,7 @@ def _video(path, frames=10):
 
 @pytest.fixture
 def env(tmp_path):
-    s = load_settings(env_file=None)
+    s = example_settings()
     s.nas.clips_dir = tmp_path / "clips"
     s.nas.results_dir = tmp_path / "results"
     s.local.state_dir = tmp_path / "state"
@@ -45,7 +44,7 @@ def _run(s, lg, reid):
 
 
 def _outputs(s, stem=STEM):
-    d = s.nas.results_dir / "P4_a" / "2026-11-01"
+    d = s.nas.results_dir / "CAM_a" / "2026-11-01"
     return [d / f"{stem}{sfx}" for sfx in SUFFIXES]
 
 
@@ -132,7 +131,7 @@ def test_low_disk_skips(env, monkeypatch):
 
 def test_collision_with_existing_result(env):
     s, lg, _ = env
-    d = s.nas.results_dir / "P4_a" / "2026-11-01"
+    d = s.nas.results_dir / "CAM_a" / "2026-11-01"
     d.mkdir(parents=True)
     (d / f"{STEM}.mp4").write_bytes(b"other clip")
     _run(s, lg, FakeReID(predict_frames=1))
@@ -183,7 +182,7 @@ def test_no_tmp_left_on_nas(env):
 
 def test_retry_keeps_same_stem(env):
     s, lg, _ = env
-    d = s.nas.results_dir / "P4_a" / "2026-11-01"
+    d = s.nas.results_dir / "CAM_a" / "2026-11-01"
     d.mkdir(parents=True)
     (d / f"{STEM}.mp4").write_bytes(b"other clip")
     _run(s, lg, FakeReID(predict_error=RuntimeError("first try fails")))

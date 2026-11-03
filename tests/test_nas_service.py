@@ -6,8 +6,7 @@ import pytest
 
 from lumipet_nas.health import HealthResult
 from lumipet_nas.service import Service, acquire_lock
-from lumipet_nas.settings import load_settings
-from tests.nas_fakes import FakeReID
+from tests.nas_fakes import FakeReID, example_settings
 
 OK = lambda s: HealthResult(True, "ok")      # noqa: E731
 DOWN = lambda s: HealthResult(False, "tcp")  # noqa: E731
@@ -38,7 +37,7 @@ def _photo(root, rel, data=b"img"):
 
 @pytest.fixture
 def env(tmp_path):
-    s = load_settings(env_file=None)
+    s = example_settings()
     s.nas.registry_dir = tmp_path / "nas/cat-reid/registry"
     s.nas.results_dir = tmp_path / "nas/cat-reid/results"
     s.nas.embeddings_dir = tmp_path / "nas/cat-reid/embeddings"
@@ -76,7 +75,7 @@ def test_unhealthy_cycle_touches_nothing(env):
     svc.health_fn = DOWN
     svc.startup()
     _photo(s.nas.registry_dir, "연이/1.jpg")
-    _video(s.nas.clips_dir / "P4_a/2026-11-01/185311_trigger.mp4")
+    _video(s.nas.clips_dir / "CAM_a/2026-11-01/185311_trigger.mp4")
     res = _two_cycles(svc, clock)
     assert res["health"] is False
     assert reid.calls == []
@@ -100,7 +99,7 @@ def test_registry_before_clip(env):
     s, svc, reid, clock, _ = env
     svc.startup()
     _photo(s.nas.registry_dir, "연이/1.jpg")
-    _video(s.nas.clips_dir / "P4_a/2026-11-01/185311_trigger.mp4")
+    _video(s.nas.clips_dir / "CAM_a/2026-11-01/185311_trigger.mp4")
     _two_cycles(svc, clock)
     names = [n for n in reid.names() if n in ("register_files", "predict")]
     assert names == ["register_files", "predict"]
@@ -109,8 +108,8 @@ def test_registry_before_clip(env):
 def test_one_clip_per_cycle(env):
     s, svc, reid, clock, _ = env
     svc.startup()
-    _video(s.nas.clips_dir / "P4_a/2026-11-01/185311_trigger.mp4")
-    _video(s.nas.clips_dir / "P4_a/2026-11-01/192659_trigger.mp4")
+    _video(s.nas.clips_dir / "CAM_a/2026-11-01/185311_trigger.mp4")
+    _video(s.nas.clips_dir / "CAM_a/2026-11-01/192659_trigger.mp4")
     res = _two_cycles(svc, clock)
     assert reid.names().count("predict") == 1
     assert res["clip"] == "done" and res["pending"] == 1
@@ -153,7 +152,7 @@ def test_require_gpu_refuses(env, monkeypatch):
 def test_startup_resets_inflight(env):
     s, svc, reid, clock, _ = env
     svc.startup()
-    _video(s.nas.clips_dir / "P4_a/2026-11-01/185311_trigger.mp4")
+    _video(s.nas.clips_dir / "CAM_a/2026-11-01/185311_trigger.mp4")
     svc.run_cycle()
     clock.t += 11
     reid.predict_error = KeyboardInterrupt()   # 처리 중 강제 종료 흉내

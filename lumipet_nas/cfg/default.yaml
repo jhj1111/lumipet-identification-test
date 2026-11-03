@@ -1,18 +1,17 @@
 # lumipet_nas 기본 설정 (커밋 대상)
 #
+# 환경과 무관한 기본값만 둔다. NAS 주소 · 경로 · 카메라 패턴은 .env (gitignore) 에 둔다.
+#
 # 덮어쓰기 우선순위 (높은 쪽이 이김):
 #   환경변수 LUMIPET_NAS_<섹션>__<키>  >  .env  >  이 파일 (또는 LUMIPET_NAS_CONFIG 가 가리키는 YAML)
 #   예) LUMIPET_NAS_REGISTRY__SYNC_POLICY=no_action
 
 nas:
-  host: 192.168.50.201
+  # 환경마다 다른 값(NAS 주소 · 마운트 경로)은 공개 저장소에 두지 않는다.
+  # .env 에서 채운다:  host · mount_points · registry_dir · clips_dir · results_dir · embeddings_dir
+  # 형식은 .env.example 참고.
   port: 445
   probe_timeout_s: 3
-  mount_points: [/mnt/nas/cat-reid, /mnt/nas/cam-clips]
-  registry_dir: /mnt/nas/cat-reid/registry
-  clips_dir: /mnt/nas/cam-clips
-  results_dir: /mnt/nas/cat-reid/results
-  embeddings_dir: /mnt/nas/cat-reid/embeddings
 
 local:
   state_dir: state                # ledger.db, outbox/, lock
@@ -36,8 +35,8 @@ registry:
   guard_min_count: 10
 
 clips:
-  include: ["P4_*/**"]
-  exclude: ["cam01/**"]
+  # include (처리할 카메라 폴더 패턴)는 .env 에서 채운다. 예: ["CAM_*/**"]
+  exclude: []
   extensions: [mp4]
   name_patterns:
     - '(?P<date>\d{4}-\d{2}-\d{2})/(?P<time>\d{6})'

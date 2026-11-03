@@ -1,6 +1,16 @@
 """lumipet_nas 테스트용 가짜 ReID. 실제 ReID 파사드와 같은 시그니처를 기록형으로 구현한다."""
 
+from pathlib import Path
 from types import SimpleNamespace
+
+# 환경값(NAS 주소 · 경로 · 카메라 패턴)은 커밋하지 않는다. 테스트는 예시 파일을 기준으로 삼아
+# .env.example 이 항상 그대로 쓸 수 있는 상태인지도 함께 검증한다.
+EXAMPLE_ENV = str(Path(__file__).resolve().parents[1] / ".env.example")
+
+
+def example_settings():
+    from lumipet_nas.settings import load_settings
+    return load_settings(env_file=EXAMPLE_ENV)
 
 
 class FakeReID:

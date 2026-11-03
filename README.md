@@ -301,10 +301,10 @@ NAS 폴더를 주기적으로 스캔해 lumipet 을 자동 실행합니다.
 결과물 (영상 1개당):
 
 ```text
-results/P4_98a31681a504/2026-11-01/20261101_185311.mp4          # 박스를 그린 영상
-                                  /20261101_185311.csv          # 트랙(개체) 요약
-                                  /20261101_185311_frames.csv   # 프레임·박스 상세
-                                  /20261101_185311_meta.json    # 실행 정보 (마지막에 기록 = 완료 표시)
+results/CAM_01/2026-11-01/20261101_185311.mp4            # 박스를 그린 영상
+                         /20261101_185311.csv            # 트랙(개체) 요약
+                         /20261101_185311_frames.csv     # 프레임·박스 상세
+                         /20261101_185311_meta.json      # 실행 정보 (마지막에 기록 = 완료 표시)
 ```
 
 ### 설치
@@ -315,7 +315,14 @@ pip install -e ".[nas]"
 
 ### 설정
 
-기본값은 `lumipet_nas/cfg/default.yaml` 입니다. 코드에는 경로·패턴을 두지 않습니다.
+NAS 주소 · 마운트 경로 · 처리할 카메라 폴더처럼 **환경마다 다른 값은 `.env`** 에 둡니다 (gitignore 대상).
+비어 있으면 어떤 키가 필요한지 알려주고 시작하지 않습니다.
+
+```bash
+cp .env.example .env   # 실제 값으로 수정
+```
+
+환경과 무관한 기본값은 `lumipet_nas/cfg/default.yaml` 입니다.
 
 - 개별 값: `.env` 또는 환경변수 `LUMIPET_NAS_<섹션>__<키>` (예시: `.env.example`)
 - 여러 값: `LUMIPET_NAS_CONFIG=my.yaml` — 기본 YAML 위에 겹칩니다 (바꿀 키만 적으면 됨)
@@ -323,7 +330,7 @@ pip install -e ".[nas]"
 
 | 키 | 기본값 | 설명 |
 |---|---|---|
-| `clips.include` / `exclude` | `["P4_*/**"]` / `["cam01/**"]` | 처리할 영상 경로 패턴 |
+| `clips.include` / `exclude` | (`.env` 필수) / `[]` | 처리할 영상 경로 패턴 (`clips_dir` 기준) |
 | `clips.name_patterns` | 날짜·시간 정규식 2종 | 결과 파일명(`YYYYmmdd_HHMMSS`)을 만들 때 사용. 실패 시 수정 시각 |
 | `registry.sync_policy` | `cascade` | `no_action` 이면 사진이 지워져도 DB 유지 |
 | `registry.max_delete_ratio` | `0.3` | 한 번에 이 비율 넘게 지워지면 삭제 보류 (`once --force-delete` 로 반영) |
