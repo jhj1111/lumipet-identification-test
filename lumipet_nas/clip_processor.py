@@ -15,7 +15,8 @@ from typing import Any, List, Optional
 
 import cv2
 
-from lumipet_nas.clip_report import FRAME_COLUMNS, SUMMARY_COLUMNS, FrameCollector, summarize, write_csv, write_meta
+from lumipet_nas.clip_report import (FRAME_COLUMNS, SUMMARY_COLUMNS, FrameCollector, summarize, write_csv,
+                                     write_meta, write_timeline)
 from lumipet_nas.ledger import ClipRow, Ledger
 from lumipet_nas.naming import output_dir, output_stem, parse_clip_time, unique_stem
 from lumipet_nas.settings import Settings
@@ -45,7 +46,8 @@ class ClipProcessor:
 
     def _names(self, stem: str) -> List[str]:
         """결과 파일명. 옮기는 순서이기도 하다 — meta 가 마지막(완료 표시)."""
-        return [f"{stem}.{self.settings.output.ext}", f"{stem}.csv", f"{stem}_frames.csv", f"{stem}_meta.json"]
+        return [f"{stem}.{self.settings.output.ext}", f"{stem}.csv", f"{stem}_frames.csv",
+                f"{stem}_timeline.txt", f"{stem}_meta.json"]
 
     # ------------------------------------------------------------------
     # 처리
@@ -78,7 +80,7 @@ class ClipProcessor:
         outbox = self._outbox_dir(clip.key)
         outbox.mkdir(parents=True, exist_ok=True)
         self._remove_outbox_files(outbox, stem)
-        video_name, summary_name, frames_name, meta_name = self._names(stem)
+        video_name, summary_name, frames_name, timeline_name, meta_name = self._names(stem)
 
         collector = FrameCollector(fps=fps, video_start=video_start)
         started = time.time()
@@ -91,7 +93,10 @@ class ClipProcessor:
         finished = time.time()
 
         write_csv(outbox / frames_name, FRAME_COLUMNS, collector.rows)
-        write_csv(outbox / summary_name, SUMMARY_COLUMNS, summarize(collector.rows, video_start))
+        summary = summarize(collector.rows, video_start)
+        write_csv(outbox / summary_name, SUMMARY_COLUMNS, summary)
+        write_timeline(outbox / timeline_name, summary, stem=stem, source_name=PurePosixPath(clip.key).name,
+                       video_start=video_start, duration_s=n_frames / fps if fps > 0 else 0.0)
         write_meta(outbox / meta_name, self._meta(clip, stem, time_source, video_start, fps, width, height,
                                                   n_frames, collector.frames, started, finished))
         self.ledger.mark_clip(clip.key, "outbox")

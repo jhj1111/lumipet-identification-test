@@ -104,3 +104,36 @@ def test_write_meta_keeps_korean(tmp_path):
     text = (tmp_path / "m.json").read_text(encoding="utf-8")
     assert "연이" in text
     assert json.loads(text) == {"registered_labels": ["연이"]}
+
+
+# --- 사람이 읽는 타임라인 (<stem>_timeline.txt) ------------------------------
+
+def test_timeline_lists_objects_with_video_time(tmp_path):
+    from lumipet_nas.clip_report import write_timeline
+    box = (0, 0, 10, 10)
+    rows = _collect([[(1, "연이", 0.8, "Locked", True, box)]] * 3
+                    + [[(1, "연이", 0.8, "Locked", True, box), (2, "Unknown", 0.1, "Unknown", True, box)]],
+                    fps=10.0)
+    path = tmp_path / "t.txt"
+    write_timeline(path, summarize(rows, START), stem="20261101_185311", source_name="clip.mp4",
+                   video_start=START, duration_s=12.3)
+    lines = path.read_text(encoding="utf-8").splitlines()
+    assert lines[0] == "# 20261101_185311 · clip.mp4"
+    assert lines[1] == "# 영상 시작 2026-11-01 18:53:11 · 길이 12.3초 · 검출 2건"
+    assert lines[2].startswith("00:00.0 ~ 00:00.3  연이")
+    assert "0.3초" in lines[2] and "유사도 0.80" in lines[2]
+    assert lines[3].startswith("00:00.3 ~ 00:00.3  미확인")
+    assert "유사도" not in lines[3]
+
+
+def test_timeline_empty_video(tmp_path):
+    from lumipet_nas.clip_report import write_timeline
+    path = tmp_path / "t.txt"
+    write_timeline(path, [], stem="s", source_name="clip.mp4", video_start=START, duration_s=5.0)
+    assert path.read_text(encoding="utf-8").splitlines()[-1] == "검출된 개체 없음"
+
+
+def test_timeline_hour_format():
+    from lumipet_nas.clip_report import format_offset
+    assert format_offset(3_725_400) == "1:02:05.4"
+    assert format_offset(65_400) == "01:05.4"

@@ -13,7 +13,7 @@ from tests.nas_fakes import FakeReID, example_settings
 
 KEY = "CAM_a/2026-11-01/185311_trigger.mp4"
 STEM = "20261101_185311"
-SUFFIXES = [".mp4", ".csv", "_frames.csv", "_meta.json"]
+SUFFIXES = [".mp4", ".csv", "_frames.csv", "_timeline.txt", "_meta.json"]
 
 
 def _video(path, frames=10):
@@ -54,13 +54,14 @@ def test_process_writes_four_files_to_results(env):
     _, status = _run(s, lg, reid)
     assert status == "done"
     assert all(p.exists() for p in _outputs(s))
-    meta = json.loads(_outputs(s)[3].read_text())
+    meta = json.loads(_outputs(s)[-1].read_text())
     assert meta["time_source"] == "pattern"
     assert meta["fps"] == pytest.approx(10.0)
     assert meta["n_frames"] == 10
     assert meta["processed_frames"] == 10
     assert meta["source_rel"] == KEY
     assert meta["extractor_weights"] == "weights/ci_15.pth"
+    assert _outputs(s)[3].read_text(encoding="utf-8").startswith(f"# {STEM} · 185311_trigger.mp4")
     assert lg.get_clip(KEY).status == "done"
     assert not any((s.local.state_dir / "outbox").rglob("*.*"))
 
@@ -108,7 +109,7 @@ def test_nas_write_failure_keeps_outbox(env, monkeypatch):
     proc, status = _run(s, lg, FakeReID(predict_frames=3))
     assert status == "outbox"
     assert lg.get_clip(KEY).status == "outbox"
-    assert len(list((s.local.state_dir / "outbox").rglob(f"{STEM}*"))) == 4
+    assert len(list((s.local.state_dir / "outbox").rglob(f"{STEM}*"))) == 5
 
     monkeypatch.setattr("lumipet_nas.clip_processor.shutil.copy2", real_copy)
     assert proc.flush_outbox() == 1
@@ -147,7 +148,7 @@ def test_meta_written_last(env, monkeypatch):
                         lambda a, b: (order.append(os.path.basename(b)), real_replace(a, b))[1])
     _run(s, lg, FakeReID(predict_frames=1))
     assert order[-1] == f"{STEM}_meta.json"
-    assert len(order) == 4
+    assert len(order) == 5
 
 
 def test_flush_resumes_partial_move(env, monkeypatch):
@@ -166,7 +167,7 @@ def test_flush_resumes_partial_move(env, monkeypatch):
     proc, status = _run(s, lg, FakeReID(predict_frames=1))
     assert status == "outbox"
     moved = [p for p in _outputs(s) if p.exists()]
-    assert len(moved) == 2 and not _outputs(s)[3].exists()   # meta 는 아직 없음 → 미완성
+    assert len(moved) == 2 and not _outputs(s)[-1].exists()   # meta 는 아직 없음 → 미완성
 
     monkeypatch.setattr("lumipet_nas.clip_processor.shutil.copy2", real_copy)
     assert proc.flush_outbox() == 1

@@ -81,6 +81,9 @@ def summarize(rows: List[Dict[str, Any]], video_start: datetime) -> List[Dict[st
             "vote_share": round(len(label_rows) / len(trs), 4),
             "final_state": trs[-1]["track_state"],
             "bbox_area_mean": round(sum((r["x2"] - r["x1"]) * (r["y2"] - r["y1"]) for r in trs) / len(trs), 1),
+            # CSV 에는 쓰지 않는다 (SUMMARY_COLUMNS 밖). 타임라인이 영상 내 시간을 표시하는 데 쓴다.
+            "start_ms": first_ms,
+            "end_ms": last_ms,
         })
     out.sort(key=lambda s: (s["first_seen"], s["track_id"]))
     return out
@@ -92,6 +95,34 @@ def write_csv(path: Path, columns: List[str], rows: List[Dict[str, Any]]) -> Non
         writer = csv.DictWriter(f, fieldnames=columns, extrasaction="ignore")
         writer.writeheader()
         writer.writerows(rows)
+
+
+def format_offset(ms: int) -> str:
+    """영상 내 위치. 1시간 미만은 MM:SS.s, 이상은 H:MM:SS.s"""
+    tenths = int(round(ms / 100.0))
+    h, rem = divmod(tenths, 36000)
+    m, rem = divmod(rem, 600)
+    s, t = divmod(rem, 10)
+    return f"{h}:{m:02d}:{s:02d}.{t}" if h else f"{m:02d}:{s:02d}.{t}"
+
+
+def write_timeline(path: Path, summary: List[Dict[str, Any]], stem: str, source_name: str,
+                   video_start: datetime, duration_s: float) -> None:
+    """사람이 바로 읽는 요약. 개체(트랙)마다 한 줄: 영상 내 구간 · 라벨 · 머문 시간 · 유사도."""
+    lines = [
+        f"# {stem} · {source_name}",
+        f"# 영상 시작 {video_start.strftime('%Y-%m-%d %H:%M:%S')} · 길이 {duration_s:.1f}초 · 검출 {len(summary)}건",
+    ]
+    for s in sorted(summary, key=lambda s: (s["start_ms"], s["track_id"])):
+        label = s["cat_id"] if s["is_known"] else "미확인"
+        line = (f"{format_offset(s['start_ms'])} ~ {format_offset(s['end_ms'])}  {label}  "
+                f"{(s['end_ms'] - s['start_ms']) / 1000.0:.1f}초")
+        if s["is_known"]:
+            line += f"  유사도 {s['sim_mean']:.2f}"
+        lines.append(line)
+    if not summary:
+        lines.append("검출된 개체 없음")
+    Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def write_meta(path: Path, meta: Dict[str, Any]) -> None:
