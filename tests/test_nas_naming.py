@@ -1,4 +1,5 @@
 from datetime import datetime
+import pytest
 from pathlib import Path
 
 from lumipet_nas.naming import output_dir, output_stem, parse_clip_time, unique_stem
@@ -55,3 +56,33 @@ def test_collision_ignores_prefix_lookalikes(tmp_path):
 
 def test_unique_stem_missing_dir(tmp_path):
     assert unique_stem(tmp_path / "nope", "s") == "s"
+
+
+# --- 자주 쓰는 날짜 형식 (cfg/default.yaml 의 name_patterns) -----------------
+
+def _default_patterns():
+    from tests.nas_fakes import example_settings
+    return example_settings().clips.name_patterns
+
+
+@pytest.mark.parametrize("rel, expected", [
+    ("P4_x/2026-11-02/134043_trigger.mp4", datetime(2026, 11, 2, 13, 40, 43)),             # P4 카메라
+    ("P4_x/2026-11-02/KakaoTalk_Video_2026-11-02-22-37-03.mp4", datetime(2026, 11, 2, 22, 37, 3)),  # 카카오톡
+    ("cam/20261102_223703.mp4", datetime(2026, 11, 2, 22, 37, 3)),                         # strftime %Y%m%d_%H%M%S
+    ("cam/VID_20261102_223703.mp4", datetime(2026, 11, 2, 22, 37, 3)),                     # 안드로이드
+    ("cam/PXL_20261102_223703123.mp4", datetime(2026, 11, 2, 22, 37, 3)),                  # 밀리초 붙은 형식
+    ("cam/2026-11-02/22-37-03.mp4", datetime(2026, 11, 2, 22, 37, 3)),                     # MotionEye 기본
+    ("cam/2026-11-02_22-37-03.mp4", datetime(2026, 11, 2, 22, 37, 3)),                     # ISO 비슷한 형식
+    ("cam/2026-11-02T22:37:03.mp4", datetime(2026, 11, 2, 22, 37, 3)),                     # ISO 8601
+    ("cam/01-20261102223703.mp4", datetime(2026, 11, 2, 22, 37, 3)),                       # motion 기본
+    ("cam01/2026/08/02/cam01_20260802_195025.mp4", datetime(2026, 8, 2, 19, 50, 25)),      # 예전 cam01
+])
+def test_default_patterns_cover_common_formats(rel, expected):
+    dt, src = parse_clip_time(rel, _default_patterns(), 0.0)
+    assert (dt, src) == (expected, "pattern")
+
+
+def test_default_patterns_ignore_board_id_digits():
+    """보드 ID 의 숫자를 날짜로 오인하지 않는다."""
+    _, src = parse_clip_time("P4_12a34567b890/clip.mp4", _default_patterns(), 0.0)
+    assert src == "mtime"

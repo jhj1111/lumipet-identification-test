@@ -11,7 +11,8 @@ STEM_FORMAT = "%Y%m%d_%H%M%S"
 def parse_clip_time(rel_path: str, patterns: List[str], mtime: float) -> Tuple[datetime, str]:
     """영상의 촬영 시각과 그 출처("pattern" | "mtime").
 
-    patterns 를 순서대로 상대경로에 search 해 date · time 그룹을 읽는다.
+    patterns 를 순서대로 상대경로에 search 해 date · time 그룹을 읽는다. 그룹 안의 구분자
+    (- _ . : 등)는 지우고 숫자만 쓴다 (2026-11-02 / 22-37-03 → 20261102223703).
     맞는 패턴이 없거나 날짜가 유효하지 않으면 파일 수정 시각을 쓴다.
     """
     for pattern in patterns:
@@ -19,7 +20,8 @@ def parse_clip_time(rel_path: str, patterns: List[str], mtime: float) -> Tuple[d
         if not m:
             continue
         try:
-            return datetime.strptime(m["date"].replace("-", "") + m["time"], "%Y%m%d%H%M%S"), "pattern"
+            digits = re.sub(r"\D", "", m["date"]) + re.sub(r"\D", "", m["time"])
+            return datetime.strptime(digits, "%Y%m%d%H%M%S"), "pattern"
         except ValueError:
             continue
     return datetime.fromtimestamp(mtime), "mtime"

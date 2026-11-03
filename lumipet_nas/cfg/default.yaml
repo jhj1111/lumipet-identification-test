@@ -38,9 +38,12 @@ clips:
   # include (처리할 카메라 폴더 패턴)는 .env 에서 채운다. 예: ["CAM_*/**"]
   exclude: []
   extensions: [mp4]
+  # 결과 파일명(YYYYmmdd_HHMMSS)에 쓸 촬영 시각. 위에서부터 차례로 시도하고, 모두 실패하면 파일 수정 시각.
+  # date · time 그룹 안의 구분자(- _ . :)는 무시한다.
   name_patterns:
-    - '(?P<date>\d{4}-\d{2}-\d{2})/(?P<time>\d{6})'
-    - '(?P<date>\d{8})_(?P<time>\d{6})'
+    - '(?P<date>\d{4}-\d{2}-\d{2})/(?P<time>\d{6})'                                # P4 카메라      2026-11-02/134043_trigger.mp4
+    - '(?P<date>\d{4}-\d{2}-\d{2})[-_ T/](?P<time>\d{2}[-_.:]\d{2}[-_.:]\d{2})'     # 카카오톡 · ISO  2026-11-02-22-37-03, 2026-11-02T22:37:03, MotionEye 2026-11-02/22-37-03
+    - '(?<!\d)(?P<date>\d{8})[-_T]?(?P<time>\d{6})'                                  # strftime · motion · 안드로이드  20261102_223703, 20261102223703, VID_20261102_223703
   max_attempts: 3
 
 output:
