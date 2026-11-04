@@ -111,6 +111,7 @@ show: True
 dev: False
 save: False
 save_path: null
+video_fourcc: null     # 결과 영상 코덱 (예: mp4v, avc1). null 이면 확장자로 정한다
 verbose: "INFO"        # "INFO" | "DEBUG" | "WARNING" | "ERROR" | bool
 log_file: null         # Optional file path to save logs (e.g. "logs/reid.log")
 

@@ -116,6 +116,7 @@ class Config:
     dev: bool = False
     save: bool = False
     save_path: Optional[str] = None
+    video_fourcc: Optional[str] = None   # 결과 영상 코덱. None 이면 확장자로 정한다 (.mp4→mp4v)
     verbose: Union[bool, str] = "INFO"   # "INFO" | "DEBUG" | "WARNING" | "ERROR" | bool
     log_file: Optional[str] = None
 

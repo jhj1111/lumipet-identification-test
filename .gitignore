@@ -712,3 +712,5 @@ weights/*
 !weights/mega_descriptor.pth
 !weights/yolo*.pt
 docs/superpowers/
+# lumipet-nas 로컬 상태 (원장 · outbox · 잠금)
+/state/

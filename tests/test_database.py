@@ -156,3 +156,37 @@ def test_cli_commands_integration():
     finally:
         if os.path.exists(temp_db_path):
             os.remove(temp_db_path)
+
+
+# --- 파일 단위 연산 (NAS registry cascade) ---------------------------------
+
+def _seed_two(tmp_path):
+    store = EmbeddingStore(str(tmp_path / "t.db"))
+    store.add(np.full((1, 8), 1.0, dtype=np.float32), "A", image_path="a/1.jpg", image_hash="h1", model_name="m")
+    store.add(np.full((1, 8), 2.0, dtype=np.float32), "B", image_path="b/2.jpg", image_hash="h2", model_name="m")
+    return store
+
+
+def test_delete_by_image_path_returns_label(tmp_path):
+    store = _seed_two(tmp_path)
+    assert store.delete_by_image_path("a/1.jpg") == "A"
+    assert store.list_labels() == {"B": 1}
+    assert store.delete_by_image_path("missing.jpg") is None
+
+
+def test_move_image_updates_label_and_path(tmp_path):
+    store = _seed_two(tmp_path)
+    before, _ = store.get_all(model_name="m")
+    assert store.move_image("a/1.jpg", "c/1.jpg", "C") == "A"
+    assert store.has_image_path("c/1.jpg")
+    assert not store.has_image_path("a/1.jpg")
+    assert store.list_labels() == {"B": 1, "C": 1}
+    after, labels = store.get_all(model_name="m")
+    assert after[labels.index("C")].tolist() == before[0].tolist()
+    assert store.move_image("nope.jpg", "x.jpg", "X") is None
+
+
+def test_has_image_path(tmp_path):
+    store = _seed_two(tmp_path)
+    assert store.has_image_path("b/2.jpg")
+    assert not store.has_image_path("z.jpg")

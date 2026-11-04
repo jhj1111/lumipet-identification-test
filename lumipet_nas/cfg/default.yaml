@@ -1,0 +1,54 @@
+# lumipet_nas 기본 설정 (커밋 대상)
+#
+# 환경과 무관한 기본값만 둔다. NAS 주소 · 경로 · 카메라 패턴은 .env (gitignore) 에 둔다.
+#
+# 덮어쓰기 우선순위 (높은 쪽이 이김):
+#   환경변수 LUMIPET_NAS_<섹션>__<키>  >  .env  >  이 파일 (또는 LUMIPET_NAS_CONFIG 가 가리키는 YAML)
+#   예) LUMIPET_NAS_REGISTRY__SYNC_POLICY=no_action
+
+nas:
+  # 환경마다 다른 값(NAS 주소 · 마운트 경로)은 공개 저장소에 두지 않는다.
+  # .env 에서 채운다:  host · mount_points · registry_dir · clips_dir · results_dir · embeddings_dir
+  # 형식은 .env.example 참고.
+  port: 445
+  probe_timeout_s: 3
+
+local:
+  state_dir: state                # ledger.db, outbox/, lock
+  embeddings_dir: embeddings      # 로컬 작업 DB (NAS 사본의 원본)
+  min_free_gb: 5
+
+lumipet:
+  config: null                    # null 이면 lumipet 기본 규칙 (config.yaml → lumipet/cfg/default.yaml)
+  overrides: {show: false, save: false}
+  require_gpu: true
+
+scan:
+  interval_s: 15
+  stable_s: 10
+  ignore: [".*", "._*", "@eaDir", "#recycle", "Thumbs.db", "desktop.ini"]
+
+registry:
+  sync_policy: cascade            # cascade | no_action
+  image_extensions: [jpg, jpeg, png]
+  max_delete_ratio: 0.3
+  guard_min_count: 10
+
+clips:
+  # include (처리할 카메라 폴더 패턴)는 .env 에서 채운다. 예: ["CAM_*/**"]
+  exclude: []
+  extensions: [mp4]
+  # 결과 파일명(YYYYmmdd_HHMMSS)에 쓸 촬영 시각. 위에서부터 차례로 시도하고, 모두 실패하면 파일 수정 시각.
+  # date · time 그룹 안의 구분자(- _ . :)는 무시한다.
+  name_patterns:
+    - '(?P<date>\d{4}-\d{2}-\d{2})/(?P<time>\d{6})'                                # P4 카메라      2026-11-02/134043_trigger.mp4
+    - '(?P<date>\d{4}-\d{2}-\d{2})[-_ T/](?P<time>\d{2}[-_.:]\d{2}[-_.:]\d{2})'     # 카카오톡 · ISO  2026-11-02-22-37-03, 2026-11-02T22:37:03, MotionEye 2026-11-02/22-37-03
+    - '(?<!\d)(?P<date>\d{8})[-_T]?(?P<time>\d{6})'                                  # strftime · motion · 안드로이드  20261102_223703, 20261102223703, VID_20261102_223703
+  max_attempts: 3
+
+output:
+  fourcc: mp4v
+  ext: mp4
+
+health:
+  warn_after_failures: 3

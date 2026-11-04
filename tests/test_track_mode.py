@@ -184,3 +184,102 @@ def test_pipeline_propagates_still_mode_to_detector():
     pipeline.predict(np.zeros((64, 64, 3), dtype=np.uint8))
 
     assert detector.calls[-1].get("streaming") is False
+
+
+# --- predict 콜백 · 저장 경로 전달과 트랙 상태 노출 ---------------------------
+
+def test_base_model_forwards_kwargs():
+    from lumipet.engine.model import BaseModel
+
+    seen = {}
+
+    class _Pred:
+        def __call__(self, source, streaming=None, save_path=None, on_frame=None):
+            seen.update(source=source, streaming=streaming, save_path=save_path, on_frame=on_frame)
+
+    class _Model(BaseModel):
+        def _load_model(self, weights):
+            pass
+
+        def _get_predictor(self):
+            return _Pred()
+
+    def cb(idx, total, res):
+        pass
+
+    _Model(cfg=Config(device="cpu")).predict("v.mp4", streaming=True, save_path="o.mp4", on_frame=cb)
+    assert seen == {"source": "v.mp4", "streaming": True, "save_path": "o.mp4", "on_frame": cb}
+
+
+def test_base_predictor_call_forwards_save_path_and_on_frame(tmp_path):
+    cfg = Config(device="cpu", show=False, save=False, dev=False)
+    p = _StubPredictor(cfg)
+    frames = []
+    out = tmp_path / "o.png"
+    p(np.zeros((64, 64, 3), dtype=np.uint8), save_path=str(out), on_frame=lambda i, n, r: frames.append(i))
+    assert frames == [1]
+
+
+class _TrackedDetector:
+    """트랙 1개짜리 박스를 매 프레임 돌려주는 스텁. 크롭이 품질 필터를 통과하도록 노이즈 영상."""
+
+    def __init__(self):
+        rng = np.random.default_rng(0)
+        self.img = rng.integers(0, 255, (64, 64, 3), dtype=np.uint8)
+
+    def predict(self, source, **kwargs):
+        from lumipet.core.types import BBox, Results
+        return Results(orig_img=self.img, path="frame",
+                       boxes=[BBox(0, 0, 48, 48, conf=0.9, cls=0, track_id=1)])
+
+
+def test_results_carry_track_state_and_matched_now():
+    from lumipet.core.types import MatchResult
+
+    pipeline = _reid_predictor(_TrackedDetector())
+    pipeline.extractor.predict_batch.side_effect = lambda crops: np.ones((len(crops), 8), dtype=np.float32)
+    pipeline.matcher.match.return_value = MatchResult(cat_id="Nabi", similarity=0.9, is_known=True)
+    pipeline.streaming = True
+
+    first = pipeline.predict_once(np.zeros((64, 64, 3), dtype=np.uint8))
+    second = pipeline.predict_once(np.zeros((64, 64, 3), dtype=np.uint8))
+
+    assert first.matched_now == [True]
+    assert first.track_states[0] in {"Unknown", "Candidate", "Locked"}
+    assert second.matched_now == [False]
+    assert second.track_states == [first.track_states[0]]
+
+
+def test_results_defaults_empty():
+    from lumipet.core.types import Results
+    res = Results(orig_img=np.zeros((4, 4, 3), dtype=np.uint8), path="")
+    assert res.track_states == []
+    assert res.matched_now == []
+
+
+def _write_video(path, frames=3, size=(32, 32)):
+    w = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), 10, size)
+    for _ in range(frames):
+        w.write(np.zeros((size[1], size[0], 3), dtype=np.uint8))
+    w.release()
+
+
+def test_video_fourcc_setting_overrides_extension_default(tmp_path, monkeypatch):
+    """결과 영상 코덱은 설정으로 바꿀 수 있어야 한다 (mp4 → 기본 mp4v)."""
+    import lumipet.engine.predictor as pred_mod
+
+    used = []
+    real = cv2.VideoWriter_fourcc
+    monkeypatch.setattr(pred_mod.cv2, "VideoWriter_fourcc", lambda *c: (used.append("".join(c)), real(*c))[1])
+
+    src = tmp_path / "in.mp4"
+    _write_video(src)
+
+    cfg = Config(device="cpu", show=False, save=False, dev=False, video_fourcc="MJPG")
+    _StubPredictor(cfg).predict(str(src), save_path=str(tmp_path / "out.mp4"))
+    assert used[-1] == "MJPG"
+
+    used.clear()
+    cfg = Config(device="cpu", show=False, save=False, dev=False)
+    _StubPredictor(cfg).predict(str(src), save_path=str(tmp_path / "out2.mp4"))
+    assert used[-1] == "mp4v"

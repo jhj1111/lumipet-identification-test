@@ -41,9 +41,9 @@ class BasePredictor(ABC):
                 # Exported models do not support .eval()
                 pass
 
-    def __call__(self, source: Any, streaming: Optional[bool] = None) -> Any:
-        # self.loader = StreamLoader(source)
-        return self.predict(source, streaming=streaming)
+    def __call__(self, source: Any, streaming: Optional[bool] = None,
+                 save_path: Optional[Union[str, Path]] = None, on_frame: Optional[Any] = None) -> Any:
+        return self.predict(source, save_path=save_path, on_frame=on_frame, streaming=streaming)
 
     def predict(self, source: Union[str, Path, int], save_path: Optional[Union[str, Path]] = None, on_frame: Optional[Any] = None, streaming: Optional[bool] = None) -> Any:
         """Perform predictions on single input or stream loader sources."""
@@ -145,7 +145,10 @@ class BasePredictor(ABC):
             w, h = self.loader.get_size()
             out_video_path = save_path or getattr(self.cfg, "save_path", "output.mp4") or "output.mp4"
             ext = os.path.splitext(str(out_video_path))[1].lower()
-            if ext == '.webm':
+            video_fourcc = getattr(self.cfg, "video_fourcc", None)
+            if video_fourcc:
+                fourcc = cv2.VideoWriter_fourcc(*video_fourcc)
+            elif ext == '.webm':
                 fourcc = cv2.VideoWriter_fourcc(*'VP80')
             elif ext == '.avi':
                 fourcc = cv2.VideoWriter_fourcc(*'XVID')

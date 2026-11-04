@@ -148,7 +148,7 @@ def test_predict_prefers_argument_over_cfg_source():
     seen = {}
 
     class _Pipe:
-        def predict(self, source, streaming=None):
+        def predict(self, source, streaming=None, save_path=None, on_frame=None):
             seen["source"] = source
             return "done"
 
@@ -172,3 +172,164 @@ def test_init_preloads_cuda_libs(monkeypatch):
     monkeypatch.setattr(checks, "setup_cuda_libs", lambda: called.append("cuda"))
     ReID(verbose="ERROR")
     assert called == ["cuda"]
+
+
+# --- 파일 단위 등록 · 삭제 · 이동 (NAS registry) ------------------------------
+
+class _FakeExtractor:
+    """모델 없이 register_batch_images 의 저장 결과만 흉내낸다.
+
+    파일명에 "bad" 가 들어간 사진은 품질 게이트 탈락으로 취급한다.
+    """
+
+    def __init__(self, db_path):
+        import numpy as np
+        from lumipet.models.extractor import EmbeddingStore
+
+        self.store = EmbeddingStore(str(db_path))
+        self._np = np
+        self.profiled = []
+
+    def register_batch_images(self, image_data):
+        for path, label, img_hash in image_data:
+            if "bad" in path:
+                continue
+            self.store.add(self._np.ones(8, dtype=self._np.float32), label, path, img_hash, model_name="m")
+
+    def _evaluate_and_save_profile(self, label):
+        self.profiled.append(label)
+
+
+def _reid_with_fake_extractor(tmp_path):
+    from lumipet import ReID
+
+    r = ReID(db_path=str(tmp_path / "t.db"))
+    r._extractor = _FakeExtractor(tmp_path / "t.db")
+    return r
+
+
+def _write(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    return str(path)
+
+
+def test_register_files_reports_status(tmp_path):
+    r = _reid_with_fake_extractor(tmp_path)
+    ok = _write(tmp_path / "x/ok.jpg", b"cat-ok")
+    bad = _write(tmp_path / "x/bad.jpg", b"cat-bad")
+    r.register_files([(ok, "X"), (bad, "X")])
+
+    dup = _write(tmp_path / "y/dup.jpg", b"cat-ok")
+    missing = str(tmp_path / "y/missing.jpg")
+    status = r.register_files([(dup, "Y"), (missing, "Y")])
+
+    assert status == {dup: "duplicate", missing: "error"}
+    assert r.extractor.store.has_image_path(ok)
+    assert not r.extractor.store.has_image_path(bad)
+
+
+def test_register_files_marks_registered_and_rejected(tmp_path):
+    r = _reid_with_fake_extractor(tmp_path)
+    ok = _write(tmp_path / "x/ok.jpg", b"cat-ok")
+    bad = _write(tmp_path / "x/bad.jpg", b"cat-bad")
+    assert r.register_files([(ok, "X"), (bad, "X")]) == {ok: "registered", bad: "rejected"}
+
+
+def test_register_files_dedups_within_batch(tmp_path):
+    r = _reid_with_fake_extractor(tmp_path)
+    a = _write(tmp_path / "x/a.jpg", b"same")
+    b = _write(tmp_path / "x/b.jpg", b"same")
+    status = r.register_files([(a, "X"), (b, "X")])
+    assert sorted(status.values()) == ["duplicate", "registered"]
+
+
+def test_register_files_idempotent_after_crash(tmp_path):
+    """원장 기록 직전에 죽었다가 같은 파일을 다시 넘겨도 duplicate 가 아니라 registered."""
+    r = _reid_with_fake_extractor(tmp_path)
+    a = _write(tmp_path / "x/a.jpg", b"cat")
+    r.register_files([(a, "X")])
+    assert r.register_files([(a, "X")]) == {a: "registered"}
+    assert r.extractor.store.list_labels() == {"X": 1}
+
+
+def test_delete_image_refreshes_label(tmp_path):
+    r = _reid_with_fake_extractor(tmp_path)
+    a = _write(tmp_path / "x/a.jpg", b"a")
+    b = _write(tmp_path / "x/b.jpg", b"b")
+    r.register_files([(a, "X"), (b, "X")])
+    r.extractor.profiled.clear()
+
+    assert r.delete_image(a) is True
+    assert r.extractor.profiled == ["X"]
+    assert r.extractor.store.list_labels() == {"X": 1}
+
+
+def test_delete_image_missing_is_noop(tmp_path):
+    r = _reid_with_fake_extractor(tmp_path)
+    assert r.delete_image(str(tmp_path / "none.jpg")) is False
+
+
+def test_refresh_profile_deletes_profile_when_empty(tmp_path):
+    from lumipet.core.quality import StatusLevel
+
+    r = _reid_with_fake_extractor(tmp_path)
+    a = _write(tmp_path / "x/a.jpg", b"a")
+    r.register_files([(a, "X")])
+    r.delete_image(a)
+
+    assert "X" not in r.extractor.store.list_identity_profiles()
+    assert r.extractor.store.get_identity_profile("X").status_level == StatusLevel.UNCHECKED
+
+
+def test_move_image_refreshes_both_labels(tmp_path):
+    r = _reid_with_fake_extractor(tmp_path)
+    a = _write(tmp_path / "x/a.jpg", b"a")
+    b = _write(tmp_path / "x/b.jpg", b"b")
+    r.register_files([(a, "X"), (b, "X")])
+    r.extractor.profiled.clear()
+
+    new = str(tmp_path / "z/a.jpg")
+    assert r.move_image(a, new, "Z") is True
+    assert sorted(r.extractor.profiled) == ["X", "Z"]
+    assert r.extractor.store.list_labels() == {"X": 1, "Z": 1}
+
+
+def test_move_image_idempotent(tmp_path):
+    r = _reid_with_fake_extractor(tmp_path)
+    a = _write(tmp_path / "x/a.jpg", b"a")
+    r.register_files([(a, "X")])
+    new = str(tmp_path / "z/a.jpg")
+    assert r.move_image(a, new, "Z") is True
+    assert r.move_image(a, new, "Z") is True
+    assert r.extractor.store.has_image_path(new)
+    assert r.move_image(str(tmp_path / "q.jpg"), str(tmp_path / "w.jpg"), "W") is False
+
+
+def test_reload_drops_pipeline_and_matcher(tmp_path):
+    r = _reid_with_fake_extractor(tmp_path)
+    r._pipeline = object()
+    r._matcher = object()
+    ext = r._extractor
+    r.reload()
+    assert r._pipeline is None
+    assert r._matcher is None
+    assert r._extractor is ext
+
+
+def test_predict_forwards_save_path_and_on_frame():
+    from lumipet import ReID
+
+    seen = {}
+
+    class _Pipe:
+        def predict(self, source, streaming=None, save_path=None, on_frame=None):
+            seen.update(source=source, save_path=save_path, on_frame=on_frame)
+
+    def cb(idx, total, res):
+        pass
+
+    r = ReID()
+    r._pipeline = _Pipe()
+    r.predict("clip.mp4", save_path="out.mp4", on_frame=cb)
+    assert seen == {"source": "clip.mp4", "save_path": "out.mp4", "on_frame": cb}
