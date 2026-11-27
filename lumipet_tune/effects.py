@@ -5,20 +5,34 @@
 
 - 항 이름 ``"A:B"`` 는 코드값 열의 곱이다 (2요인 상호작용, Task 8 재사용).
 - 판정 어휘는 ``active`` / ``undetermined`` / ``video_dependent`` 뿐이다 (§6.1).
+- 판정: 영상 간 t 검정이 정의되면 ``p_holm < 0.05`` 만으로 ``active`` 를 정한다. Lenth 는 t 검정이
+  불가능할 때(영상 1편 등)만 쓰고, 그때는 동시 한계 SME 로 가족 오류를 막는다. 개별 ME 기준
+  ``lenth_active`` 는 반정규 · 파레토 그림의 기준선용으로만 보고한다.
 """
 from __future__ import annotations
+
+import logging
 
 import numpy as np
 import pandas as pd
 from scipy import stats
 
+log = logging.getLogger(__name__)
+
 ALPHA = 0.05
 I2_LIMIT = 0.5
 SIGN_LIMIT = 0.75
 
+# 리포트 문장(Task 11)이 인용하는 I² 해석 주의
+I2_NOTE = (
+    "I² 는 하한값이다 — 같은 영상의 실행들은 같은 프레임을 채점하므로 영상 내 오차가 양의 상관을 가지며, "
+    "독립 가정의 se_within 은 과대 추정된다."
+)
+
 _SUMMARY_COLUMNS = [
     "term", "effect", "ci_low", "ci_high", "std_effect", "contribution", "p", "p_holm",
-    "sign_agree", "n_videos", "I2", "Q", "effect_sd", "lenth_active", "verdict",
+    "sign_agree", "n_videos", "I2", "Q", "effect_sd", "lenth_active", "lenth_sme_active",
+    "verdict",
 ]
 
 
@@ -36,11 +50,19 @@ def _term_values(coded: pd.DataFrame, term: str) -> pd.Series:
     return coded[names].astype(float).prod(axis=1)
 
 
+def _check_unique(df: pd.DataFrame) -> None:
+    """(run_id, video) 중복 행은 분석을 조용히 뒤섞으므로 오류."""
+    dup = df.duplicated(["run_id", "video"], keep=False)
+    if dup.any():
+        pairs = df.loc[dup, ["run_id", "video"]].drop_duplicates().values.tolist()
+        raise ValueError(f"(run_id, video) 가 중복된 행이 있다: {pairs[:5]}")
+
+
 def _factorial(df: pd.DataFrame, coded: pd.DataFrame, response: str) -> pd.DataFrame:
     """요인점(CenterPt == 1) 행만 남기고 run_id 로 설계에 붙인다. 반응 결측 행은 버린다."""
+    _check_unique(df)
     se_col = _se_column(response)
-    cols = ["run_id", "video", response]
-    part = df[cols].copy()
+    part = df[["run_id", "video", response]].copy()
     part["_se"] = df[se_col].astype(float) if se_col and se_col in df.columns else np.nan
     fac = coded.loc[coded["CenterPt"] == 1, ["run_id"]]
     out = part.merge(fac, on="run_id", how="inner")
@@ -52,20 +74,23 @@ def per_video_effects(
 ) -> pd.DataFrame:
     """영상별 효과 표: 열 ``term, video, effect, se_within, n_runs, ss_total``.
 
-    effect = mean(y | 항=+1) − mean(y | 항=−1) = Σ c_r y_r. 균형 설계에서 c_r = ±2/N 이고,
-    영상에 빠진 실행이 있으면 c_r = +1/n₊, −1/n₋ (같은 평균 차이)로 계산한다.
-    se_within = sqrt(Σ c_r² se_r²) (se_r 는 ``se_mis`` / ``se_miss``, 그 외 반응은 NaN).
+    영상마다 요인점 행에 OLS (절편 + ``terms``) 를 맞추고 effect = 2β (high − low) 로 둔다.
+    대비 행렬 C = 2·(XᵀX)⁻¹Xᵀ, se_within = sqrt(Σ c_r² se_r²) (se_r 는 ``se_mis`` / ``se_miss``,
+    그 외 반응은 NaN). 직교 · 균형 설계에서는 c_r = ±2/N, 곧 high 평균 − low 평균과 같고,
+    실행이 빠진 영상에서도 다른 항이 섞이지 않는다. X 가 계수 부족(별칭 항을 함께 넣었거나 실행이
+    너무 많이 빠짐)인 영상은 그 영상의 효과를 전부 NaN 으로 두고 경고 로그를 남긴다.
 
-    ``n_runs`` · ``ss_total`` 은 기여율 계산용 (영상 평균 반응의 요인점 실행 수와 총제곱합).
-    중심점 · 축점 행은 쓰지 않는다. runs.csv 에 인자와 같은 이름의 실제 설정값 열이 있어도
-    코드값은 ``coded`` 에서만 가져온다.
+    ``n_runs`` · ``ss_total`` 은 기여율 계산용: 영상 평균을 뺀(블록 중심화) 반응을 실행별로 평균한
+    값의 실행 수와 총제곱합. 중심점 · 축점 행은 쓰지 않는다. runs.csv 에 인자와 같은 이름의
+    실제 설정값 열이 있어도 코드값은 ``coded`` 에서만 가져온다. (run_id, video) 중복은 ValueError.
     """
     values = {t: _term_values(coded, t) for t in terms}
     fac = _factorial(df, coded, response)
     x_all = pd.DataFrame({t: v.to_numpy() for t, v in values.items()}, index=coded["run_id"])
 
-    # 기여율용: 실행별 영상 평균 반응 (완전 블록이면 영상 블록 효과가 평균에서 상수로 빠진다)
-    ybar = fac.groupby("run_id")[response].mean()
+    # 기여율용: 영상(블록) 평균을 빼고 실행별로 평균 → 블록 효과가 분모에 들어가지 않는다
+    centred = fac[response] - fac.groupby("video")[response].transform("mean")
+    ybar = centred.groupby(fac["run_id"]).mean()
     ss_total = float(((ybar - ybar.mean()) ** 2).sum())
     n_runs = len(ybar)
 
@@ -73,21 +98,22 @@ def per_video_effects(
     for video, sub in fac.groupby("video", sort=False):
         y = sub[response].to_numpy(dtype=float)
         se = sub["_se"].to_numpy(dtype=float)
-        x = x_all.loc[sub["run_id"]]
-        for t in terms:
-            xt = x[t].to_numpy()
-            plus, minus = xt > 0, xt < 0
-            c = np.where(plus, 1.0 / max(plus.sum(), 1), 0.0) - np.where(
-                minus, 1.0 / max(minus.sum(), 1), 0.0
-            )
-            effect = float(c @ y) if plus.any() and minus.any() else np.nan
-            se_within = float(np.sqrt(np.sum(c**2 * se**2)))
+        x = np.column_stack([np.ones(len(sub)), x_all.loc[sub["run_id"], terms].to_numpy(dtype=float)])
+        if np.linalg.matrix_rank(x) < x.shape[1]:
+            log.warning("영상 %s: 설계 행렬이 계수 부족이라 효과를 추정할 수 없다 (%s)", video, terms)
+            effects = np.full(len(terms), np.nan)
+            ses = np.full(len(terms), np.nan)
+        else:
+            c = 2.0 * np.linalg.solve(x.T @ x, x.T)[1:]
+            effects = c @ y
+            ses = np.sqrt((c**2) @ (se**2))
+        for t, e, s in zip(terms, effects, ses):
             rows.append(
                 {
                     "term": t,
                     "video": video,
-                    "effect": effect,
-                    "se_within": se_within,
+                    "effect": float(e),
+                    "se_within": float(s),
                     "n_runs": n_runs,
                     "ss_total": ss_total,
                 }
@@ -95,27 +121,31 @@ def per_video_effects(
     return pd.DataFrame(rows, columns=["term", "video", "effect", "se_within", "n_runs", "ss_total"])
 
 
-def lenth(effects) -> tuple[float, float, np.ndarray]:
-    """Lenth PSE: s0 = 1.5·median|e|, PSE = 1.5·median(|e| : |e| < 2.5·s0), ME = t(0.975, m/3)·PSE.
+def lenth(effects) -> dict:
+    """Lenth PSE: s0 = 1.5·median|e|, PSE = 1.5·median(|e| : |e| < 2.5·s0).
 
-    반환 (PSE, ME, |e| > ME). 효과가 3개 미만이거나 PSE = 0 이면 잡음을 추정할 수 없으므로
-    전부 False (NaN 효과도 False).
+    ME = t(0.975, m/3)·PSE (개별), SME = t(γ, m/3)·PSE, γ = (1 + 0.95^(1/m))/2 (동시).
+    반환 ``{"pse", "me", "sme", "active", "sme_active"}`` (active = |e| > ME, sme_active = |e| > SME).
+    효과가 3개 미만이거나 PSE = 0 이면 잡음을 추정할 수 없으므로 전부 False (NaN 효과도 False).
     """
     e = np.asarray(effects, dtype=float)
     ok = np.isfinite(e)
     a = np.abs(e[ok])
     m = len(a)
+    none = np.zeros(len(e), dtype=bool)
     if m < 3:
-        return np.nan, np.nan, np.zeros(len(e), dtype=bool)
+        return {"pse": np.nan, "me": np.nan, "sme": np.nan, "active": none, "sme_active": none.copy()}
     s0 = 1.5 * np.median(a)
     small = a[a < 2.5 * s0]
     pse = 1.5 * float(np.median(small)) if len(small) else 0.0
+    gamma = (1 + 0.95 ** (1 / m)) / 2
     me = float(stats.t.ppf(0.975, m / 3) * pse)
-    if pse <= 0:
-        return pse, me, np.zeros(len(e), dtype=bool)
-    active = np.zeros(len(e), dtype=bool)
-    active[ok] = a > me
-    return pse, me, active
+    sme = float(stats.t.ppf(gamma, m / 3) * pse)
+    active, sme_active = none.copy(), none.copy()
+    if pse > 0:
+        active[ok] = a > me
+        sme_active[ok] = a > sme
+    return {"pse": pse, "me": me, "sme": sme, "active": active, "sme_active": sme_active}
 
 
 def _holm(p: pd.Series) -> pd.Series:
@@ -148,18 +178,21 @@ def _one_term(sub: pd.DataFrame) -> dict:
         half = float(stats.t.ppf(1 - ALPHA / 2, n - 1) * se_mean)
         ci_low, ci_high = mean - half, mean + half
 
-    # Cochran Q · I² (역분산 가중). SE 가 하나라도 0/NaN 이면 정의되지 않음 → NaN
+    # Cochran Q · I² (역분산 가중): e · se 가 모두 유한한 영상만, df = 그 수 − 1.
+    # 그중 se 가 0 인 영상이 있거나 2편 미만이면 정의되지 않음 → NaN. I² 는 하한값 (I2_NOTE).
     q = i2 = np.nan
-    if n >= 2 and len(se) == len(e) and np.all(np.isfinite(e)) and np.all(np.isfinite(se)) and np.all(se > 0):
-        w = 1.0 / se**2
-        ew = np.sum(w * e) / np.sum(w)
-        q = float(np.sum(w * (e - ew) ** 2))
-        i2 = max(0.0, (q - (n - 1)) / q) if q > 0 else 0.0
+    pair = np.isfinite(e) & np.isfinite(se)
+    k = int(pair.sum())
+    if k >= 2 and np.all(se[pair] > 0):
+        ep, w = e[pair], 1.0 / se[pair] ** 2
+        ew = np.sum(w * ep) / np.sum(w)
+        q = float(np.sum(w * (ep - ew) ** 2))
+        i2 = max(0.0, (q - (k - 1)) / q) if q > 0 else 0.0
 
     sign = np.sign(mean) if np.isfinite(mean) else 0.0
     sign_agree = int(np.sum(np.sign(e_ok) == sign)) if sign != 0 else 0
 
-    # 기여율: SS_term = N·effect²/4, 분모 = 영상 평균 반응의 총제곱합 (블록 제거).
+    # 기여율: SS_term = N·effect²/4, 분모 = 블록 중심화 반응의 실행별 평균의 총제곱합.
     # 직교 · 균형 설계에서 정확하고, 비직교 · 불균형 입력에서는 근사다.
     contribution = np.nan
     if "n_runs" in sub and "ss_total" in sub:
@@ -188,16 +221,22 @@ def _core(pv: pd.DataFrame) -> pd.DataFrame:
     """한 반응의 항별 요약 + Lenth (Lenth 는 이 반응의 모든 항 평균 효과에 대해)."""
     terms = list(dict.fromkeys(pv["term"]))
     t = pd.DataFrame([_one_term(pv[pv["term"] == term]) for term in terms])
-    t["lenth_active"] = lenth(t["effect"].to_numpy())[2]
+    ln = lenth(t["effect"].to_numpy())
+    t["lenth_active"] = ln["active"]
+    t["lenth_sme_active"] = ln["sme_active"]
     return t
 
 
 def _verdict(t: pd.DataFrame) -> pd.Series:
-    """active: p_holm < 0.05 또는 Lenth. 그중 I² ≥ 0.5 또는 같은 방향 비율 < 0.75 → video_dependent.
+    """active: t 검정이 정의되면 p_holm < 0.05, 정의되지 않으면(p = NaN) Lenth SME 초과.
 
-    NaN p_holm 은 유의로 보지 않고, NaN I² 는 영상 의존을 만들지 않는다.
+    active 중 I² ≥ 0.5 또는 같은 방향 비율 < 0.75 → video_dependent. NaN I² 는 영상 의존을
+    만들지 않는다. 개별 ME 기준 ``lenth_active`` 는 판정에 쓰지 않는다 (가족 오류가 커진다).
     """
-    active = (t["p_holm"] < ALPHA).fillna(False) | t["lenth_active"].astype(bool)
+    defined = t["p"].notna()
+    active = np.where(
+        defined, (t["p_holm"] < ALPHA).fillna(False), t["lenth_sme_active"].astype(bool)
+    )
     ratio = t["sign_agree"] / t["n_videos"].where(t["n_videos"] > 0)
     dependent = (t["I2"] >= I2_LIMIT).fillna(False) | (ratio < SIGN_LIMIT).fillna(False)
     return pd.Series(
@@ -210,7 +249,11 @@ def summarize_effects(pv: pd.DataFrame) -> pd.DataFrame:
     """한 반응의 항별 표 (§6.2). Holm 은 이 표 안의 항들에 대해서만 한다.
 
     여러 반응을 한 가족으로 보정하려면 ``summarize_all`` 을 쓴다.
-    영상이 1편이면 p · CI · std_effect · Q · I² 는 NaN 이고 판정은 Lenth 로만 한다.
+    영상이 1편이거나 영상 간 변동이 0 이면 p · CI · std_effect 는 NaN 이고, 그 항의 판정은
+    Lenth 동시 한계(SME)로만 한다. ``lenth_active`` (개별 ME) 는 그림 기준선용 참고 열이다.
+
+    주의: se_within 은 같은 영상 안 실행들의 오차를 독립으로 본다. 실제로는 같은 프레임을
+    채점하므로 양의 상관이 있어 se_within 이 과대 추정되고, 따라서 Q · I² 는 하한값이다 (I2_NOTE).
     """
     t = _core(pv)
     t["p_holm"] = _holm(t["p"])
@@ -253,6 +296,7 @@ def center_curvature(df: pd.DataFrame, coded: pd.DataFrame, response: str) -> di
     curvature = 요인점 평균 − 중심점 평균. center_range = 중심점 실행 평균의 max − min
     (0 이면 결정적). 중심점은 오차항에 쓰지 않는다.
     """
+    _check_unique(df)
     meta = coded[["run_id", "CenterPt"]]
     part = df[["run_id", response]].merge(meta, on="run_id", how="inner")
     part = part[part[response].notna()]

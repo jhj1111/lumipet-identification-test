@@ -1,6 +1,8 @@
 """lumipet_tune.effects 테스트: 영상별 주효과 · 영상 간 검정 · 이질성 · 판정."""
 from __future__ import annotations
 
+import logging
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -8,6 +10,8 @@ from scipy import stats
 
 from lumipet_tune.design import screening_design
 from lumipet_tune.effects import (
+    I2_NOTE,
+    _holm,
     center_curvature,
     half_normal_points,
     lenth,
@@ -37,17 +41,18 @@ def _runs(
     b=-0.03,
     se=SE_R,
     center_value=None,
+    n_videos=N_VIDEOS,
 ):
     """합성 runs.csv: y = 0.10 + a·A + b·B + (d_v/2)·D + 영상 블록 + 잡음.
 
     d_effects: 영상별 D 효과(high − low). center_value 를 주면 중심점 반응을 그 값으로 고정한다.
     """
     rng = np.random.default_rng(seed)
-    blocks = rng.normal(0.0, block_sd, N_VIDEOS)
-    noise = rng.normal(0.0, noise_sd, (len(coded), N_VIDEOS))
+    blocks = rng.normal(0.0, block_sd, n_videos)
+    noise = rng.normal(0.0, noise_sd, (len(coded), n_videos))
     rows = []
     for i, r in enumerate(coded.itertuples(index=False)):
-        for v in range(N_VIDEOS):
+        for v in range(n_videos):
             d = 0.0 if d_effects is None else d_effects[v] / 2
             y = 0.10 + a * r.A + b * r.B + d * r.D + blocks[v] + noise[i, v]
             if center_value is not None and r.CenterPt == 0:
@@ -119,6 +124,42 @@ def test_factor_column_in_runs_does_not_shadow_coded():
     assert pv.effect.to_numpy() == pytest.approx(0.10, abs=0.005)
 
 
+def test_duplicate_run_video_raises():
+    d = _design()
+    df = _runs(d.coded)
+    df = pd.concat([df, df.iloc[[0]]], ignore_index=True)
+    with pytest.raises(ValueError, match="중복"):
+        per_video_effects(df, d.coded, "mis_rate", ["A"])
+    with pytest.raises(ValueError, match="중복"):
+        center_curvature(df, d.coded, "mis_rate")
+
+
+def test_missing_run_gives_exact_ols_effects():
+    d = _design()
+    df = _runs(d.coded, noise_sd=0.0)
+    first = d.coded[d.coded.CenterPt == 1].run_id.iloc[0]
+    df = df[~((df.video == "v0") & (df.run_id == first))]
+    pv = per_video_effects(df, d.coded, "mis_rate", FACTORS)
+    v0 = pv[pv.video == "v0"].set_index("term").effect
+    assert v0["A"] == pytest.approx(0.10, abs=1e-12)
+    assert v0["B"] == pytest.approx(-0.06, abs=1e-12)
+    assert v0["C"] == pytest.approx(0.0, abs=1e-12)
+
+
+def test_rank_deficient_video_is_nan(caplog):
+    d = _design()
+    df = _runs(d.coded)
+    keep = d.coded[d.coded.CenterPt == 1].run_id.iloc[:4]  # v0 은 4 실행만 → 8 계수 불가
+    df = df[(df.video != "v0") | df.run_id.isin(keep)]
+    with caplog.at_level(logging.WARNING, logger="lumipet_tune.effects"):
+        pv = per_video_effects(df, d.coded, "mis_rate", FACTORS)
+    assert pv[pv.video == "v0"].effect.isna().all()
+    assert pv[pv.video != "v0"].effect.notna().all()
+    assert "v0" in caplog.text
+    t = summarize_effects(pv).set_index("term")
+    assert (t.n_videos == N_VIDEOS - 1).all()
+
+
 def test_unknown_term_raises():
     d = _design()
     with pytest.raises(KeyError):
@@ -146,7 +187,8 @@ def test_summary_columns():
     t = summarize_effects(per_video_effects(_runs(d.coded), d.coded, "mis_rate", FACTORS))
     assert list(t.columns) == [
         "term", "effect", "ci_low", "ci_high", "std_effect", "contribution", "p", "p_holm",
-        "sign_agree", "n_videos", "I2", "Q", "effect_sd", "lenth_active", "verdict",
+        "sign_agree", "n_videos", "I2", "Q", "effect_sd", "lenth_active", "lenth_sme_active",
+        "verdict",
     ]
 
 
@@ -219,13 +261,39 @@ def test_video_dependent():
 
 def test_video_dependent_by_sign_agreement():
     d = _design()
-    # 영상 내 SE 가 커서 I² 는 작지만 8편 중 5편만 같은 방향 → 영상 의존
-    mostly = [0.1] * 5 + [-0.001] * 3
-    t = _table(_runs(d.coded, d_effects=mostly, se=10.0), d.coded)
+    # 영상 내 SE 가 커서 I² 는 작지만 12편 중 8편만 같은 방향 → t 검정으로 유의해도 영상 의존
+    mostly = [0.1] * 8 + [-0.005] * 4
+    t = _table(_runs(d.coded, d_effects=mostly, se=10.0, n_videos=12), d.coded)
+    assert t.loc["D", "p_holm"] < 0.01
     assert t.loc["D", "I2"] < 0.5
-    assert t.loc["D", "lenth_active"]
-    assert t.loc["D", "sign_agree"] == 5
+    assert t.loc["D", "sign_agree"] == 8
     assert t.loc["D", "verdict"] == "video_dependent"
+
+
+def test_null_false_active_rate():
+    """순수 잡음 50 세트 (8영상 · res4 7인자 · 반응 2): 가족 단위 거짓 active 비율 ≤ 0.10."""
+    d = _design()
+    hits = 0
+    for s in range(50):
+        pvs = {
+            "mis_rate": per_video_effects(
+                _runs(d.coded, a=0.0, b=0.0, block_sd=0.1, seed=s), d.coded, "mis_rate", FACTORS
+            ),
+            "miss_rate": per_video_effects(
+                _runs(d.coded, a=0.0, b=0.0, block_sd=0.1, seed=1000 + s), d.coded, "miss_rate",
+                FACTORS,
+            ),
+        }
+        hits += bool((summarize_all(pvs).verdict != "undetermined").any())
+    assert hits / 50 <= 0.10
+
+
+def test_lenth_not_used_when_t_defined():
+    d = _design()
+    t = _table(_runs(d.coded), d.coded)
+    ok = t.p.notna()
+    assert ok.all()
+    assert ((t.verdict != "undetermined") == (t.p_holm < 0.05)).all()
 
 
 def test_holm_monotone():
@@ -244,22 +312,26 @@ def test_holm_monotone():
     assert s.p_holm.is_monotonic_increasing
 
 
-def test_holm_by_hand_across_responses():
+def test_holm_matches_statsmodels_across_responses():
+    multitest = pytest.importorskip("statsmodels.stats.multitest")
     d = _design()
     pvs = {
         "mis_rate": per_video_effects(_runs(d.coded, seed=2), d.coded, "mis_rate", FACTORS),
         "miss_rate": per_video_effects(_runs(d.coded, seed=4), d.coded, "miss_rate", FACTORS),
     }
     t = summarize_all(pvs)
-    p = t.p.to_numpy()
-    m = len(p)
-    order = np.argsort(p)
-    adj = np.empty(m)
-    running = 0.0
-    for rank, i in enumerate(order):
-        running = max(running, min(1.0, (m - rank) * p[i]))
-        adj[i] = running
-    assert t.p_holm.to_numpy() == pytest.approx(adj)
+    expect = multitest.multipletests(t.p.to_numpy(), method="holm")[1]
+    assert t.p_holm.to_numpy() == pytest.approx(expect)
+
+
+def test_holm_with_nan_matches_statsmodels():
+    multitest = pytest.importorskip("statsmodels.stats.multitest")
+    p = pd.Series([0.01, np.nan, 0.04, 0.03, 0.2])
+    got = _holm(p)
+    assert np.isnan(got[1])
+    ok = p.notna()
+    expect = multitest.multipletests(p[ok].to_numpy(), method="holm")[1]
+    assert got[ok].to_numpy() == pytest.approx(expect)
 
 
 def test_block_effect_removed():
@@ -299,6 +371,26 @@ def test_single_video_uses_lenth_only():
     assert t.loc["C", "verdict"] == "undetermined"
 
 
+def test_q_uses_finite_pairs_only():
+    d = _design()
+    df = _runs(d.coded)
+    df.loc[df.video == "v0", "se_mis"] = np.nan  # 한 영상만 SE 없음
+    pv = per_video_effects(df, d.coded, "mis_rate", FACTORS)
+    t = summarize_effects(pv).set_index("term")
+    sub = pv[(pv.term == "A") & (pv.video != "v0")]
+    w = 1 / sub.se_within.to_numpy() ** 2
+    e = sub.effect.to_numpy()
+    q = np.sum(w * (e - np.sum(w * e) / np.sum(w)) ** 2)
+    assert t.loc["A", "Q"] == pytest.approx(q)
+    assert t.loc["A", "I2"] == pytest.approx(max(0.0, (q - (len(e) - 1)) / q))
+    assert t.loc["A", "n_videos"] == N_VIDEOS  # t 검정은 효과가 있는 영상 전부
+
+
+def test_i2_note_documents_lower_bound():
+    assert "하한" in I2_NOTE
+    assert "하한" in summarize_effects.__doc__
+
+
 def test_zero_se_gives_nan_i2_but_effect_sd():
     d = _design()
     t = _table(_runs(d.coded, se=0.0), d.coded)
@@ -312,16 +404,20 @@ def test_zero_se_gives_nan_i2_but_effect_sd():
 
 def test_lenth_by_hand():
     e = np.array([1.0, -2.0, 3.0, 4.0, 100.0])
-    pse, me, active = lenth(e)
+    ln = lenth(e)
     # s0 = 1.5·3 = 4.5 → |e| < 11.25 : {1,2,3,4} → 중앙값 2.5 → PSE 3.75
-    assert pse == pytest.approx(3.75)
-    assert me == pytest.approx(stats.t.ppf(0.975, 5 / 3) * 3.75)
-    assert active.tolist() == [False, False, False, False, True]
+    assert ln["pse"] == pytest.approx(3.75)
+    assert ln["me"] == pytest.approx(stats.t.ppf(0.975, 5 / 3) * 3.75)
+    gamma = (1 + 0.95 ** (1 / 5)) / 2
+    assert ln["sme"] == pytest.approx(stats.t.ppf(gamma, 5 / 3) * 3.75)
+    assert ln["sme"] > ln["me"]
+    assert ln["active"].tolist() == [False, False, False, False, True]
+    assert ln["sme_active"].tolist() == [False, False, False, False, True]
 
 
 def test_lenth_needs_three_effects():
-    _, _, active = lenth(np.array([1.0, 50.0]))
-    assert not active.any()
+    ln = lenth(np.array([1.0, 50.0]))
+    assert not ln["active"].any() and not ln["sme_active"].any()
 
 
 def test_half_normal_points():
