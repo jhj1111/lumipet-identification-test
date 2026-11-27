@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import cv2
+import matplotlib
 import numpy as np
 
 from lumipet_tune.config import Video
@@ -86,14 +87,19 @@ def _settings_hash(settings: dict, manual: list[tuple[int, int]] | None) -> str:
 
 
 def _probe(path: str) -> tuple[float, int]:
+    """(fps, 프레임 수). 프레임 수는 헤더를 믿지 않고 grab 으로 센다."""
+    if not Path(path).exists():
+        raise FileNotFoundError(f"영상 파일이 없다: {path}")
     cap = cv2.VideoCapture(path)
     try:
+        if not cap.isOpened():
+            raise ValueError(f"영상을 열 수 없다: {path}")
         fps = float(cap.get(cv2.CAP_PROP_FPS))
-        n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-        if n <= 0:
-            n = 0
-            while cap.grab():
-                n += 1
+        if not fps > 0:
+            raise ValueError(f"영상 fps 를 알 수 없다: {path}")
+        n = 0
+        while cap.grab():
+            n += 1
     finally:
         cap.release()
     return fps, n
@@ -172,23 +178,24 @@ def _read_frame(cap, idx: int):
 
 def contact_sheet(p: Presence, video_path: str, out_png: Path, per_segment: int = 3) -> None:
     """상단 타임라인 띠 + 구간별 균등 간격 대표 프레임 격자를 PNG 로 저장한다."""
-    import matplotlib
-
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
     from matplotlib import font_manager
 
-    # 한글 글꼴이 있으면 쓴다 (없으면 기본 글꼴, 글자만 깨진다)
+    # 한글 글꼴이 있으면 쓴다 (전역 rcParams 는 건드리지 않는다)
     have = {f.name for f in font_manager.fontManager.ttflist}
-    for name in ("Noto Sans CJK KR", "NanumGothic", "Malgun Gothic", "AppleGothic"):
-        if name in have:
-            plt.rcParams["font.family"] = name
-            break
+    fonts = [n for n in ("Noto Sans CJK KR", "NanumGothic", "Malgun Gothic", "AppleGothic") if n in have]
+    rc = {"font.family": fonts[:1]} if fonts else {}
+    with matplotlib.rc_context(rc):
+        _draw_sheet(p, video_path, out_png, per_segment)
+
+
+def _draw_sheet(p: Presence, video_path: str, out_png: Path, per_segment: int) -> None:
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
 
     rows = [(s, e, _pick_indices(s, e, per_segment)) for s, e in p.intervals]
     n_rows = len(rows)
     ncols = max([len(r[2]) for r in rows], default=1)
-    fig = plt.figure(figsize=(3 * ncols, 1.2 + 2.4 * max(n_rows, 1)))
+    fig = Figure(figsize=(3 * ncols, 1.2 + 2.4 * max(n_rows, 1)))
     gs = fig.add_gridspec(n_rows + 1, ncols, height_ratios=[0.5] + [2] * n_rows)
 
     band = fig.add_subplot(gs[0, :])
@@ -215,7 +222,7 @@ def contact_sheet(p: Presence, video_path: str, out_png: Path, per_segment: int 
         finally:
             cap.release()
 
+    FigureCanvasAgg(fig)
     fig.tight_layout()
     Path(out_png).parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out_png, dpi=80)
-    plt.close(fig)

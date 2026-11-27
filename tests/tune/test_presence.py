@@ -147,3 +147,53 @@ def test_contact_sheet_empty(tmp_path):
     out = tmp_path / "sheet.png"
     contact_sheet(p, str(vp), out)
     assert out.exists()
+
+
+def test_missing_video_raises(tmp_path):
+    v = Video(path=str(tmp_path / "none.mp4"), cat="x", split="train", present=[(0.0, 1.0)])
+    with pytest.raises(FileNotFoundError, match="none.mp4"):
+        detect_presence(v, SETTINGS)
+
+
+def test_unreadable_video_raises(tmp_path):
+    bad = tmp_path / "bad.mp4"
+    bad.write_bytes(b"not a video")
+    v = Video(path=str(bad), cat="x", split="train", present=[(0.0, 1.0)])
+    with pytest.raises(ValueError, match="bad.mp4"):
+        detect_presence(v, SETTINGS)
+
+
+def test_n_frames_is_exact_even_if_header_lies(tmp_path, monkeypatch):
+    vp = tmp_path / "a.mp4"
+    _fake_video(vp, n=30)
+    real = cv2.VideoCapture
+
+    class Lying:
+        def __init__(self, *a):
+            self._c = real(*a)
+
+        def get(self, prop):
+            if prop == cv2.CAP_PROP_FRAME_COUNT:
+                return 999.0
+            return self._c.get(prop)
+
+        def __getattr__(self, k):
+            return getattr(self._c, k)
+
+    monkeypatch.setattr(presence.cv2, "VideoCapture", Lying)
+    v = Video(path=str(vp), cat="x", split="train", present=[(0.0, 50.0)])
+    p = detect_presence(v, SETTINGS)
+    assert p.n_frames == 30
+    assert p.intervals == [(0, 30)]
+
+
+def test_contact_sheet_no_global_state(tmp_path):
+    import matplotlib
+
+    vp = tmp_path / "a.mp4"
+    _fake_video(vp)
+    before = dict(matplotlib.rcParams)
+    backend = matplotlib.get_backend()
+    contact_sheet(Presence(str(vp), 10.0, 30, [(0, 10)], "auto", "h"), str(vp), tmp_path / "s.png")
+    assert matplotlib.rcParams["font.family"] == before["font.family"]
+    assert matplotlib.get_backend() == backend
