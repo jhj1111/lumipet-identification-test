@@ -1,0 +1,43 @@
+# lumipet-tune 설정 템플릿. 범위 값은 예시이며 실제 값은 사용자가 정한다.
+# 수준 선정 원칙: "운영에서 실제로 써 볼 만한 가장 넓은 범위".
+# 너무 넓으면 파이프라인이 무너지는 영역(예: 모든 검출이 사라지는 conf)에 들어가고, 너무 좁으면 잡음에 묻힌다.
+name: feeder_example
+fixed:                          # 실험 내내 고정. 지정 안 한 키는 config.yaml 에서 온다
+  db_path: embeddings/xxx.db
+  extractor_weights: weights/xxx.pth
+  tracker: fasttrack.yaml
+videos:                         # 경로 존재는 `lumipet-tune check` 가 확인한다
+  - {path: /data/clips/a.mp4, cat: lulu, split: tune}
+  - {path: /data/clips/b.mp4, cat: momo, split: tune, present: [[3.0, 41.5]]}   # 수동 구간(선택)
+  - {path: /data/clips/c.mp4, cat: titi, split: confirm}
+presence: {weights: yolo26x.pt, conf: 0.15, fill_gap_s: 1.0, min_segment_s: 0.5}
+factors:
+  # --- 후보 16개 중 기본 활성 ---
+  conf:               {type: float, low: 0.30, center: 0.45, high: 0.60}   # 검출
+  vote_window:        {type: int,   low: 2,    center: 5,    high: 9}      # 상태 머신
+  threshold_lock:     {type: float, low: 0.75, center: 0.85, high: 0.92}   # 상태 머신
+  gap_lock_candidate:       {type: float, low: 0.05, center: 0.15, high: 0.25}   # 파생용 (결과에서 제거됨)
+  gap_candidate_hysteresis: {type: float, low: 0.05, center: 0.15, high: 0.25}   # 파생용 (결과에서 제거됨)
+  # --- 나머지 후보 (주석 해제해 사용) ---
+  # identity_threshold_ratio: {type: float, low: 0.7, center: 0.8, high: 0.9}  # 수락 임계값 (메모리 재계산)
+  # candidate_interval: {type: int, low: 10, center: 20, high: 40}             # 상태 머신
+  # lock_interval:      {type: int, low: 30, center: 60, high: 120}            # 상태 머신
+  # unknown_interval:   {type: int, low: 5,  center: 10, high: 20}             # 상태 머신
+  # blur_threshold:     {type: float, low: 5, center: 10, high: 20}            # 입력 필터
+  # min_bbox:           {type: int, low: 16, center: 32, high: 64}             # 입력 필터 (가로 · 세로 함께)
+  # iou:                {type: float, low: 0.35, center: 0.45, high: 0.60}     # 검출
+  # track_buffer:       {type: int, low: 30, center: 90, high: 150}            # 트래커
+  # new_track_thresh:   {type: float, low: 0.3, center: 0.5, high: 0.7}        # 트래커
+  # match_thresh:       {type: float, low: 0.7, center: 0.8, high: 0.9}        # 트래커
+  # use_multi_scale_crop: {type: cat, levels: [false, true]}                   # 전처리
+  #
+  # 뺀 것 (넣으면 검증 오류): threshold(개체별 임계값이 덮음), k(최근접 1개),
+  #   faiss_* / matcher_index_type(속도 인자라 결과 동일)
+derived:
+  threshold_candidate: "threshold_lock - gap_lock_candidate"
+  threshold_hysteresis: "threshold_candidate - gap_candidate_hysteresis"
+responses:
+  mis_rate:  {goal: min, target: 0.0, upper: 0.05, importance: 1}
+  miss_rate: {goal: min, target: 0.0, upper: 0.20, importance: 1}
+design: {screen: auto, center_points: 3, seed: 0}
+criteria: {reproduce_pp: 2, noninferior_pp: 1, improve_pp: 1, worst_video_pp: 5, robust_ratio: 0.9}

@@ -45,6 +45,19 @@ nas = [
     "pydantic-settings>=2",
 ]
 
+# 파라미터 튜닝 도구 (lumipet-tune, 실험계획법)
+tune = [
+    "pyDOE3",
+    "statsmodels",
+    "pandas",
+    "matplotlib",
+]
+
+# 튜닝 도구의 베이지안 최적화 (선택)
+tune-bo = [
+    "optuna",
+]
+
 # 테스트 실행용
 dev = [
     "pytest>=8",
@@ -53,13 +66,15 @@ dev = [
 [project.scripts]
 lumipet = "lumipet.cli:main"
 lumipet-nas = "lumipet_nas.cli:main"
+lumipet-tune = "lumipet_tune.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["lumipet*"]   # lumipet_nas 포함
+include = ["lumipet*"]   # lumipet_nas, lumipet_tune 포함
 
 [tool.setuptools.package-data]
 lumipet_nas = ["cfg/*.yaml", "deploy/*"]
+lumipet_tune = ["cfg/*.yaml"]
 
 [tool.pytest.ini_options]
 markers = ["slow: 모델을 내려받아 실제로 학습을 도는 통합 테스트"]
