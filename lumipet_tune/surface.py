@@ -134,6 +134,8 @@ class SurfaceModel:
     converged: bool
     adjusted: bool
     T_video: np.ndarray
+    run_s2: float
+    run_df: float
     _specs: list = field(repr=False)
     _x: np.ndarray = field(repr=False)
     _vidx: np.ndarray = field(repr=False)
@@ -182,8 +184,10 @@ class SurfaceModel:
         var_fit = np.einsum("gi,ij,gj->g", grad, self.cov, grad)
         var_new = (self.scale * w / self.T_video[None, :]).sum(axis=1) / V**2
         mc = np.clip(m, _CLIP, 1 - _CLIP)
-        sd = np.sqrt(np.maximum(var_fit + var_new, 0.0)) / (mc * (1.0 - mc))
-        q = stats.t.ppf(0.5 + level / 2, max(self.df_resid, 1.0))
+        jac2 = (mc * (1.0 - mc)) ** 2  # 확률 → 로짓 척도 분산 변환
+        var_new_l = np.maximum(var_new / jac2, self.run_s2)
+        sd = np.sqrt(np.maximum(var_fit / jac2 + var_new_l, 0.0))
+        q = stats.t.ppf(0.5 + level / 2, self.run_df)
         lm = logit(mc)
         return pd.DataFrame(
             {"mean": m, "pi_low": expit(lm - q * sd), "pi_high": expit(lm + q * sd)},
@@ -199,9 +203,10 @@ class SurfaceModel:
     # 진단 ------------------------------------------------------------------
 
     def _refit(self, keep: np.ndarray, vidx: np.ndarray, n_videos: int):
+        """같은 항 · 같은 보정으로 재적합. 반환 (모수, 본 적합에 없던 보정이 필요했는지)."""
         design = np.hstack([_xpart(self._x[keep], self._specs), _dummies(vidx, n_videos)])
-        res, _ = _glm(design, self._y[keep], self._t[keep], adjust=self.adjusted)
-        return np.asarray(res.params)
+        res, adjusted = _glm(design, self._y[keep], self._t[keep], adjust=self.adjusted)
+        return np.asarray(res.params), adjusted and not self.adjusted
 
     def _compute_diagnostics(self) -> dict:
         V = len(self.videos)
@@ -220,11 +225,13 @@ class SurfaceModel:
         r2_adj = 1.0 - (1.0 - r2) * (n - 1) / (n - p - 1) if n - p - 1 > 0 else float("nan")
 
         # PRESS: 실행 하나 빼기
+        refit_adjusted = 0
         press = 0.0
         for k, r in enumerate(runs):
             out = self._run == r
             try:
-                params = self._refit(~out, self._vidx[~out], V)
+                params, extra = self._refit(~out, self._vidx[~out], V)
+                refit_adjusted += extra
                 eta = self._eta(fx_all[out], params, V)[np.arange(out.sum()), self._vidx[out]]
                 press += (obs[k] - expit(eta).mean()) ** 2
             except Exception:  # noqa: BLE001
@@ -240,9 +247,11 @@ class SurfaceModel:
             remap = np.full(V, -1)
             remap[rest] = np.arange(V - 1)
             try:
-                params = self._refit(~out, remap[self._vidx[~out]], V - 1)
+                params, extra = self._refit(~out, remap[self._vidx[~out]], V - 1)
+                refit_adjusted += extra
                 pred = expit(self._eta(fx_all[out], params, V - 1)).mean(axis=1)
-                err = self._y[out] - pred
+                yv = self._y[out]
+                err = (yv - yv.mean()) - (pred - pred.mean())  # 영상 수준 차이는 빼고 모양만
                 sq.extend((err**2).tolist())
                 per_video[name] = float(np.sqrt(np.mean(err**2)))
             except Exception:  # noqa: BLE001
@@ -264,11 +273,31 @@ class SurfaceModel:
             "needs_space_filling": needs,
             "converged": self.converged,
             "adjusted": self.adjusted,
+            "refit_adjusted": int(refit_adjusted),
+            "run_s2": float(self.run_s2),
+            "run_df": float(self.run_df),
             "scale": float(self.scale),
             "n_runs": n,
             "n_videos": V,
             "terms": list(self.terms),
         }
+
+
+def _run_scale(run: np.ndarray, y: np.ndarray, t: np.ndarray, mu: np.ndarray, p_x: int):
+    """실행 평균 잔차의 로짓 척도 분산 s²_run 과 자유도 (n_runs − p_x − 1, 하한 1).
+
+    관측 · 적합 실행 평균 모두 연속성 규칙과 같은 사상 c(u) = (u·T̄ + 0.5)/(T̄ + 1) 로 0/1 에서
+    떼어낸 뒤 로짓 차이를 잰다 (T̄ = 그 실행의 평균 T).
+    """
+    runs = list(dict.fromkeys(run))
+    res = []
+    for r in runs:
+        sel = run == r
+        tb = t[sel].mean()
+        c = lambda u: (u * tb + 0.5) / (tb + 1.0)  # noqa: E731
+        res.append(logit(c(y[sel].mean())) - logit(c(mu[sel].mean())))
+    df = max(len(runs) - p_x - 1, 1)
+    return float(np.sum(np.square(res)) / df), float(df)
 
 
 def fit_surface(df: pd.DataFrame, coded: pd.DataFrame, response: str, factors: list[str]) -> SurfaceModel:
@@ -292,6 +321,7 @@ def fit_surface(df: pd.DataFrame, coded: pd.DataFrame, response: str, factors: l
         raise ValueError(f"{response}: 관측 {len(y)}개로 모수 {design.shape[1]}개를 추정할 수 없다")
     res, adjusted = _glm(design, y, t, adjust=False)
     t_video = np.array([t[vidx == i].mean() for i in range(len(videos))])
+    run_s2, run_df = _run_scale(data["run_id"].to_numpy(), y, t, np.asarray(res.fittedvalues), 1 + len(specs))
     return SurfaceModel(
         response=response,
         factors=list(factors),
@@ -304,6 +334,8 @@ def fit_surface(df: pd.DataFrame, coded: pd.DataFrame, response: str, factors: l
         converged=bool(res.converged),
         adjusted=adjusted,
         T_video=t_video,
+        run_s2=run_s2,
+        run_df=run_df,
         _specs=specs,
         _x=x,
         _vidx=vidx,

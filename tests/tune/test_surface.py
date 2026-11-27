@@ -32,8 +32,9 @@ class _World:
     관측 비율 y ~ Beta(평균 p, 분산 φ·p(1−p)/T) — 준이항 GLM 의 분산 가정과 같은 형태의 과산포.
     """
 
-    def __init__(self, etas, seed=0, video_sd=0.2, phi=3.0):
+    def __init__(self, etas, seed=0, video_sd=0.2, phi=3.0, run_sd=0.0):
         rng = np.random.default_rng(seed)
+        self.run_sd = run_sd  # 실행 하나의 영상 전부에 공통인 로짓 편차의 SD
         self.etas = etas  # 반응 → f(x1, x2) (로짓 척도)
         self.alpha = rng.normal(0.0, video_sd, N_VIDEOS)
         self.T = rng.integers(400, 900, N_VIDEOS).astype(float)
@@ -48,7 +49,7 @@ class _World:
         return float(self.p(response, x1, x2).mean())
 
     def draw(self, response, x1, x2, rng):
-        p = self.p(response, x1, x2)
+        p = expit(self.etas[response](x1, x2) + self.alpha + rng.normal(0.0, self.run_sd))
         k = self.T / self.phi - 1.0
         return rng.beta(p * k, (1.0 - p) * k)
 
@@ -159,6 +160,33 @@ def test_pi_coverage_of_new_run_mean():
         assert np.mean(h) >= 0.85, (x, np.mean(h))
 
 
+def test_pi_coverage_with_shared_run_deviation():
+    """실행마다 영상 공통 로짓 편차(SD 0.15)가 있어도 새 실행 영상 평균 포함률 ≥ 0.85."""
+    d = _design()
+    xs = [(0.0, 0.0), (0.6, -0.4), (1.0, 1.0)]
+    grid = pd.DataFrame(xs, columns=FACTORS)
+    hits = {x: [] for x in xs}
+    for rep in range(12):
+        world = _World({"mis_rate": _quad_mis}, seed=400 + rep, phi=1.5, run_sd=0.15)
+        df = world.runs(d.coded, seed=500 + rep)
+        pred = fit_surface(df, d.coded, "mis_rate", FACTORS).predict(grid)
+        rng = np.random.default_rng(600 + rep)
+        for i, (a, b) in enumerate(xs):
+            new = np.array([world.draw("mis_rate", a, b, rng).mean() for _ in range(60)])
+            inside = (pred["pi_low"].iloc[i] <= new) & (new <= pred["pi_high"].iloc[i])
+            hits[(a, b)].extend(inside.tolist())
+    for x, h in hits.items():
+        assert np.mean(h) >= 0.85, (x, np.mean(h))
+
+
+def test_lovo_ignores_video_heterogeneity():
+    """완전한 2차 표면 + 큰 영상 효과(로짓 SD 1.0) → 영상 간 수준 차이를 부적합으로 보지 않는다."""
+    d = _design()
+    world = _World({"mis_rate": _quad_mis}, seed=2, video_sd=1.0)
+    diag = _models(world, d)["mis_rate"].diagnostics
+    assert diag["needs_space_filling"] is False, diag
+
+
 def test_needs_space_filling_flag():
     d = _design()
     quad = _models(_quad_world(), d)["mis_rate"].diagnostics
@@ -195,6 +223,41 @@ def test_mis_first_respects_upper():
         assert col in rec.columns
 
 
+def test_all_zero_d_gives_nan_candidates():
+    d = _design()
+    models = _models(_quad_world(), d)
+    resp = {
+        "mis_rate": Response("mis_rate", target=0.0, upper=1e-4),
+        "miss_rate": Response("miss_rate", target=0.0, upper=1e-4),
+    }
+    rec = recommend(models, FACTORS, resp, robust=True, grid_step=0.5).set_index("candidate")
+    for cand in ["max_D", "max_D_robust"]:
+        assert np.isnan(rec.loc[cand, "x1_coded"]) and np.isnan(rec.loc[cand, "mis_rate_mean"])
+        assert "D = 0" in rec.loc[cand, "note"] or "= 0" in rec.loc[cand, "note"]
+    assert (rec["grid_step"] == 0.5).all()
+
+
+def test_grid_step_change_is_noted():
+    d = rsm_design(["x1", "x2", "x3", "x4"], kind="ccf", center_points=3, seed=0)
+    world4 = _World({"mis_rate": lambda a, b: -3.0 + 0.5 * a, "miss_rate": lambda a, b: -1.6 - 0.5 * a})
+    rng = np.random.default_rng(0)
+    rows = []
+    for r in d.coded.itertuples(index=False):
+        for v in range(N_VIDEOS):
+            p = expit(world4.etas["mis_rate"](r.x1, r.x2) + world4.alpha[v] + 0.1 * r.x3)
+            q = expit(world4.etas["miss_rate"](r.x1, r.x2) + world4.alpha[v] - 0.1 * r.x4)
+            rows.append({"run_id": r.run_id, "video": f"v{v}", "T_frames": 500.0,
+                         "mis_rate": rng.beta(p * 150, (1 - p) * 150),
+                         "miss_rate": rng.beta(q * 150, (1 - q) * 150)})
+    df = pd.DataFrame(rows)
+    f4 = ["x1", "x2", "x3", "x4"]
+    models = {r: fit_surface(df, d.coded, r, f4) for r in ["mis_rate", "miss_rate"]}
+    resp = {"mis_rate": Response("mis_rate", upper=0.10), "miss_rate": Response("miss_rate", upper=0.30)}
+    rec = recommend(models, f4, resp, grid_step=0.05)
+    assert (rec["grid_step"] == pytest.approx(0.1)).all()
+    assert rec["note"].str.contains("0.05").all()
+
+
 def test_zero_responses_and_infeasible_constraint_do_not_crash():
     """mis_rate 가 대부분 0 (영상 둘은 전부 0) → 연속성 보정으로 적합, 불가능한 제약 → NaN + note."""
     d = _design()
@@ -204,6 +267,7 @@ def test_zero_responses_and_infeasible_constraint_do_not_crash():
     m = fit_surface(df, d.coded, "mis_rate", FACTORS)
     diag = m.diagnostics
     assert diag["adjusted"] is True
+    assert diag["refit_adjusted"] == 0  # 본 적합이 보정이면 재적합도 전부 보정 (따로 세지 않음)
     assert isinstance(diag["converged"], bool)
     pred = m.predict(pd.DataFrame([(0.0, 0.0)], columns=FACTORS))
     assert np.isfinite(pred.to_numpy()).all()
