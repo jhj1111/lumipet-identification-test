@@ -137,7 +137,7 @@ def _level_value(fac: Factor, x: float) -> Any:
             return fac.levels[0]
         if x > 0:
             return fac.levels[1]
-        raise TuneConfigError(f"범주 인자 {fac.name} 는 코드값 -1 또는 +1 만 가능하다 (받은 값 {x})")
+        return fac.center  # 중심점: center 지정값, 없으면 levels[0]
     if x <= 0:
         v = fac.center + (fac.center - fac.low) * x
     else:
@@ -210,7 +210,10 @@ def _parse_factor(name: str, raw: dict) -> Factor:
         lv = raw.get("levels")
         if not isinstance(lv, list) or len(lv) != 2:
             raise TuneConfigError(f"인자 {name}: cat 은 levels 2개가 필요하다")
-        return Factor(name, "cat", levels=list(lv))
+        center = raw.get("center", lv[0])
+        if not any(center is l or (type(center) is type(l) and center == l) for l in lv):
+            raise TuneConfigError(f"인자 {name}: center {center!r} 는 levels {lv} 중 하나여야 한다")
+        return Factor(name, "cat", center=center, levels=list(lv))
     if t not in ("float", "int"):
         raise TuneConfigError(f"인자 {name}: type 은 float / int / cat 중 하나여야 한다 (받은 값 {t!r})")
     try:

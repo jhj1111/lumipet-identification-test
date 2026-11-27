@@ -58,6 +58,16 @@ def test_resolve_int_rounding_and_cat(tmp_path):
     assert cfg.resolve({"vote_window": -1, "use_multi_scale_crop": -1})["use_multi_scale_crop"] is False
 
 
+def test_resolve_cat_center(tmp_path):
+    p = _write(tmp_path, factors={"use_multi_scale_crop": {"type": "cat", "levels": [False, True]}})
+    assert load_tune_config(p).resolve({"use_multi_scale_crop": 0})["use_multi_scale_crop"] is False
+    p = _write(tmp_path, factors={"use_multi_scale_crop": {"type": "cat", "levels": [False, True], "center": True}})
+    assert load_tune_config(p).resolve({"use_multi_scale_crop": 0})["use_multi_scale_crop"] is True
+    p = _write(tmp_path, factors={"use_multi_scale_crop": {"type": "cat", "levels": [False, True], "center": 1}})
+    with pytest.raises(TuneConfigError):
+        load_tune_config(p)
+
+
 def test_resolve_derived_state_thresholds(tmp_path):
     cfg = load_tune_config(_state_cfg(tmp_path))
     out = cfg.resolve({"threshold_lock": 0.0, "gap_lock_candidate": 0.0, "gap_candidate_hysteresis": 0.0})
