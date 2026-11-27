@@ -173,3 +173,47 @@ def test_new_setting_columns_rewrite_header(env):
     assert list(df["run_id"]) == ["r1", "r1", "r2", "r2"]
     assert df["vote_window"].isna().tolist() == [True, True, False, False]
     assert list(df["T_frames"]) == [10] * 4
+
+
+def test_resume_conflict_when_fixed_changes(env):
+    env.runner.run("r1", "screen", {"conf": 0.3}, env.vids, env.pres, 1)
+    env.tcfg.fixed = {"vote_window": 9}
+    with pytest.raises(RunConflictError):
+        env.runner.run("r1", "screen", {"conf": 0.3}, env.vids, env.pres, 1)
+
+
+def test_cfg_tracker_mutated_by_predict_is_restored(env):
+    before = dict(vars(env.reid.cfg))
+    orig = env.reid.pipeline.predict
+
+    def mutate(*a, **k):
+        env.reid.cfg.tracker = "/somewhere/else.yaml"
+        return orig(*a, **k)
+
+    env.reid.pipeline.predict = mutate
+    env.runner.run("r1", "screen", {"conf": 0.3}, env.vids, env.pres, 1)
+    assert vars(env.reid.cfg) == before
+
+
+def test_missing_base_tracker_clear_error(env):
+    with pytest.raises(FileNotFoundError, match="nope"):
+        env.runner.run("r1", "screen", {"track_buffer": 30, "tracker": "nope_tracker_xyz"},
+                       env.vids, env.pres, 1)
+    assert env.reid.cfg.tracker.endswith("fasttrack.yaml")
+
+
+def test_load_runs_keeps_none_names(env, tmp_path):
+    env.vids[0].cat = "None"
+    env.reid.frames["a.mp4"] = _frames("None")
+    env.runner.run("r1", "screen", {"conf": 0.3}, env.vids[:1], env.pres, 1)
+    assert load_runs(env.out / "runs.csv")["cat"].tolist() == ["None"]
+
+
+def test_new_predictor_per_video_and_threshold_args(env, monkeypatch):
+    calls = []
+    monkeypatch.setattr(runner_mod, "identity_thresholds",
+                        lambda store, model, insp, ratio: calls.append((model, ratio)) or {})
+    env.runner.run("r1", "screen", {"identity_threshold_ratio": 0.8}, env.vids, env.pres, 1)
+    preds = [s["pipeline_predictor"] for s in env.reid.seen]
+    assert len(preds) == 2 and preds[0] is not preds[1]
+    assert calls == [("m", 0.8)] * 2

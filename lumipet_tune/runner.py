@@ -5,6 +5,7 @@ import csv
 import dataclasses
 import hashlib
 import json
+import os
 import subprocess
 import time
 from datetime import datetime
@@ -17,7 +18,7 @@ import yaml
 from lumipet.models.reid.predict import ReIdPredictor
 from lumipet.utils import calculate_md5, get_cfg_path
 from lumipet_nas.clip_report import SUMMARY_COLUMNS, FrameCollector, summarize, write_csv
-from lumipet_tune.config import TRACKER_KEYS, TuneConfig, Video  # TRACKER_KEYS 재노출 (R1)
+from lumipet_tune.config import TRACKER_KEYS, TuneConfig, Video, _finalize  # TRACKER_KEYS 재노출 (R1)
 from lumipet_tune.presence import Presence
 from lumipet_tune.scoring import VideoScore, score_video
 from lumipet_tune.thresholds import identity_thresholds
@@ -70,7 +71,8 @@ def settings_hash(settings: dict) -> str:
 
 
 def load_runs(path: Path) -> pd.DataFrame:
-    return pd.read_csv(path, dtype=STR_COLUMNS)
+    # 'None'/'nan' 같은 이름이 결측으로 바뀌지 않게 빈 칸만 결측으로 본다
+    return pd.read_csv(path, dtype=STR_COLUMNS, keep_default_na=False, na_values=[""])
 
 
 def _md5(path: Any) -> str:
@@ -91,14 +93,13 @@ def _git_commit() -> str:
         return ""
 
 
-def _expand_fixed(fixed: dict) -> dict:
-    out = {k: v for k, v in fixed.items() if not k.startswith("gap_")}
-    if "min_bbox" in out:
-        out["min_bbox_width"] = out["min_bbox_height"] = out.pop("min_bbox")
-    return out
-
-
 class Runner:
+    """설계점 실행기.
+
+    넘겨받은 reid 인스턴스는 실행기가 소유한다고 본다: 실행 뒤 cfg 는 복원되지만
+    pipeline.predictor 와 매처의 개체별 임계값은 마지막 실행 상태로 남는다.
+    """
+
     def __init__(self, reid, tune_cfg: TuneConfig, out_dir: Path, predictor_factory=None) -> None:
         self.reid = reid
         self.tune_cfg = tune_cfg
@@ -125,7 +126,8 @@ class Runner:
     def run(self, run_id: str, stage: str, settings: dict, videos: list[Video],
             presences: dict[str, Presence], run_order: int) -> list[dict]:
         """영상마다 한 행. 이미 기록된 (run_id, video, 같은 해시) 는 건너뛰고 읽어서 돌려준다."""
-        h = settings_hash(settings)
+        eff = {**_finalize(dict(self.tune_cfg.fixed)), **settings}
+        h = settings_hash(eff)  # fixed 까지 포함한 실효 설정 (재개 시 혼합 방지)
         done = self._existing(run_id)
         for v in videos:
             if v.path in done and done[v.path]["settings_hash"] != h:
@@ -133,7 +135,6 @@ class Runner:
                     f"{run_id} / {v.path}: 기록된 설정 해시 {done[v.path]['settings_hash']} "
                     f"와 현재 {h} 가 다릅니다")
 
-        eff = {**_expand_fixed(self.tune_cfg.fixed), **settings}
         cfg_part, trk, ratio = split_settings(eff)
         if ratio is None:
             ratio = self.tune_cfg.fixed.get(RATIO_KEY)
@@ -161,8 +162,13 @@ class Runner:
         cfg = self.reid.cfg
         values = dict(cfg_part)
         values.update(show=False, save=False)
+        # 추론 중 cfg.tracker 를 덮어쓰는 경로가 있어 항상 스냅샷한다
+        saved["tracker"] = getattr(cfg, "tracker", _MISSING)
         if trk:
-            base = get_cfg_path(values.get("tracker", cfg.tracker))
+            name = values.get("tracker", cfg.tracker)
+            base = get_cfg_path(name)
+            if base is None or not Path(base).is_file():
+                raise FileNotFoundError(f"기본 트래커 yaml 을 찾을 수 없습니다: {name}")
             values["tracker"] = str(write_tracker_yaml(
                 base, trk, self.out_dir / "trackers" / f"{h}.yaml"))
         for k, val in values.items():
@@ -224,7 +230,9 @@ class Runner:
             columns = header[:at] + new + header[at:]
             old = pd.read_csv(self.runs_path, dtype=str, keep_default_na=False)
             old = old.reindex(columns=columns, fill_value="")
-            old.to_csv(self.runs_path, index=False)
+            tmp = self.runs_path.with_suffix(".csv.tmp")
+            old.to_csv(tmp, index=False)
+            os.replace(tmp, self.runs_path)
             header = columns
         self._write(self.runs_path, "a", header, row, header=False)
 
